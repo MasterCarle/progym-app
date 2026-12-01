@@ -1,10 +1,16 @@
-# proGYM 3.2.0 — Coach e Analytics
+# proGYM 3.2.3 — Storico giornata, unilaterali e controllo scheda
 
-- Cronometro: durata reale per differenza di timestamp, con ore:minuti:secondi, ora iniziale/finale e correzione manuale dell’ora iniziale; NON è somma dei recuperi.
-- Diagnosi del dato: due tempi identici arrotondati ai minuti non provano un errore. Sono ora visibili gli orari effettivi.
-- Report post-workout con indicatori verde / rosso / grigio. Verde/rosso sulle ripetizioni solo a parità di numero di serie e carichi; se differenti, risultato grigio non confrontabile. Volume-carico = carico esterno × ripetizioni, non una misura di ipertrofia.
-- Coaching 3.2: tiene conto dell'obiettivo e dell'esperienza del profilo, indica il target del range e un incremento minimo suggerito e personalizzabile. Suggerimenti non bloccanti; tecnica e RIR rimangono valutazioni dell'atleta. Non cambia automaticamente schede e target importati.
-- Preservate le chiavi dei dati e la compatibilità dei backup precedenti. Nuovo schema di backup non necessario: incremento minimo incluso nel profilo.
-- Aggiornare tutti i file nella radice del repository GitHub Pages. Prima esportare un backup. Non pubblicare backup personali.
-- Il timer recupero con schermo spento rimane soggetto ai limiti PWA e non è stato trasformato in allarme nativo Android.
-- Test effettuati: controllo sintassi e test logici isolati. Test end-to-end su Samsung Internet ancora da fare.
+- Correzione del recupero della seduta **completata oggi** anche per lo stesso ID esercizio, senza includere la sessione incompleta.
+- Flag esplicito **unilateral** per esercizio nella scheda JSON/editor; ogni serie registra il minimo di ripetizioni tra i due lati. Le serie esistenti non vengono convertite o sovrascritte.
+- Prompt generatore JSON aggiornato per includere unilateral true/false.
+- Controllo orientativo del programma: serie dirette per muscolo, range e recuperi; **non** verifica automaticamente biomeccanica reale, RIR o sicurezza degli esercizi.
+- Allineamento su smartphone del testo introduttivo del cronometro.
+
+## Aggiornamento
+1. Esporta il backup completo dalla versione attuale; conserva una copia fuori dal telefono.
+2. Sostituisci **tutti** i file dello ZIP in GitHub Pages.
+3. Verifica sullo stesso giorno una seduta completata, poi un cambio scheda senza attendere la mezzanotte.
+4. Apri **Scheda → Modifica e riordina** per attivare Unilaterale dove necessario.
+5. Apri **Scheda → Analizza scheda** per i controlli orientativi.
+
+**Nota:** l'app rimane una PWA: il timer di recupero non può garantire notifiche native a schermo bloccato.

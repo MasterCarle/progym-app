@@ -165,7 +165,7 @@ header{
 .set-row.pr .fld input{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
 .pr-star{position:absolute;top:-6px;left:-4px;font-size:.75rem}
 .last{font-size:.68rem;color:var(--muted);padding:0 4px 8px;text-align:center;grid-column:1/-1}
-.set-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:4px 4px 6px}.set-actions .mini{min-width:0;min-height:44px;height:auto;padding:6px 3px;white-space:normal;overflow-wrap:anywhere}.analytics-status{margin:8px 0}.analytics-status .big-btn{margin:5px 0}
+.set-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:4px 4px 6px}.set-actions .mini{min-width:0;min-height:44px;height:auto;padding:6px 3px;white-space:normal;overflow-wrap:anywhere}.analytics-status{margin:8px 0;min-width:0;max-width:100%;overflow-wrap:break-word}.analytics-status .big-btn{margin:5px 0}.workout-start-hint{max-width:100%;box-sizing:border-box;padding:8px 12px;text-align:center;line-height:1.55;overflow-wrap:break-word;white-space:normal}
 .mini{
   flex:1;height:38px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);
   font-size:.78rem;color:var(--muted);font-weight:600;
@@ -271,7 +271,7 @@ body{padding-bottom:calc(155px + env(safe-area-inset-bottom))}
 .chrono-strip{border:1px solid var(--line);background:var(--surface-2);padding:12px;border-radius:12px;margin:8px 0}
 .chrono-strip .num{font-size:1.25rem;font-weight:800}
 .chrono-strip small{display:block;color:var(--muted);font-size:.73rem}
-.chrono-reset{display:inline-block;font-size:.73rem;color:var(--accent);text-decoration:underline;padding:7px 0}
+.chrono-reset{display:inline-block;font-size:.73rem;color:var(--accent);text-decoration:underline;padding:7px 0}.unilateral-note{font-size:.77rem;line-height:1.5;padding:10px 12px;margin:6px 0 10px;border-radius:10px;border:1px solid rgba(245,165,36,.42);background:rgba(245,165,36,.08);overflow-wrap:anywhere}
 @media(max-width:330px){.report-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -473,6 +473,9 @@ function setProgram(obj, options={}){
     const prefix = "imp" + Date.now().toString(36) + "_";
     clean.forEach((d,i)=>{d.id=prefix+"d"+i; d.ex.forEach((e,j)=>e.id=prefix+"e"+i+"_"+j);});
   }
+  // v3.2.2: conserva il rapporto con la versione precedente in fase di importazione.
+  // Non riutilizza arbitrariamente ID e non effettua associazioni per somiglianza.
+  linkImportedExercises(clean, PROGRAM);
   PROGRAM=clean; window.ACTIVE_PROGRAM_NAME=name;
   localStorage.setItem(ACTIVE_VERSION_KEY,newVersionId());
   localStorage.setItem(ACTIVE_CREATED_KEY,new Date().toISOString());
@@ -515,7 +518,7 @@ function durationText(m){
 }
 function clockTime(ts){return ts?new Date(ts).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Non registrata";}
 function chronoLiveHtml(m){
- if(!m?.startedAt)return '<button class="big-btn primary" id="workoutStart">Avvia allenamento</button><div class="sub">La durata partirà dal primo flag se non premi Avvia.</div>';
+ if(!m?.startedAt)return '<button class="big-btn primary" id="workoutStart">Avvia allenamento</button><div class="sub workout-start-hint">La durata partirà dal primo flag se non premi Avvia.</div>';
  const current=m.finishedAt || Date.now();
  const sec=Math.max(0,Math.floor((current-m.startedAt)/1000));
  const h=String(Math.floor(sec/3600)).padStart(2,"0"),mi=String(Math.floor(sec%3600/60)).padStart(2,"0"),se=String(sec%60).padStart(2,"0");
@@ -591,7 +594,7 @@ function sessionReport(){
  return `<h2>Riepilogo allenamento</h2><p><b>${safe(d.title)}</b> · ${safe(state.date)}</p>`+
  `<div class="report-grid">${reportMetric("Durata reale",safe(durationText(m)))}${reportMetric("Serie completate",`${actual.sets} / ${planned}`)}${reportMetric("Ripetizioni totali",actual.reps)}${reportMetric("Volume-carico esterno",`${n(actual.volume)} kg·rip.`)}</div>`+
  `<div class="preview-day"><b>Controllo cronometro</b><small>Ora di inizio: ${safe(clockTime(m.startedAt))}</small><small>Ora di fine: ${safe(clockTime(m.finishedAt))}</small><small>Avvio: ${m.explicit?"manuale":"automatico al primo flag"}. La durata comprende lavoro e recuperi, non è la somma delle pause. Se un orario non è stato registrato, la durata resta non disponibile.</small><small>Esercizi saltati: ${skipped}</small></div>`+
- comparison+`<p class="sub">Colori: verde = miglioramento confrontabile; rosso = diminuzione; giallo = carico maggiore ma ripetizioni inferiori; grigio = invariato o dati non omogenei. Un aumento del volume non prova maggiore ipertrofia. Il volume non include una stima del peso corporeo negli esercizi a corpo libero.</p>`;
+ comparison+`<p class="sub">Colori: verde = miglioramento confrontabile; rosso = diminuzione; giallo = carico maggiore ma ripetizioni inferiori; grigio = invariato o dati non omogenei. Un aumento del volume non prova maggiore ipertrofia. Il volume non include una stima del peso corporeo negli esercizi a corpo libero. Per gli esercizi unilaterali registrati con il minimo delle ripetizioni dei due lati, il volume-carico rappresenta un indice convenzionale, non il volume totale realmente sollevato da entrambi i lati.</p>`;
 }
 function showSessionComplete(){finishWorkout();openSheet(`<h2>Allenamento terminato!</h2>${sessionReport()}<button class="big-btn primary" id="closeFinishedSession">Termina e torna alla scheda</button>`);$("closeFinishedSession").onclick=()=>{closeSheet();showToast("Seduta completata con successo!");};}
 const MUSCLE_OPTIONS = ["Petto","Dorso","Spalle","Bicipiti","Tricipiti","Quadricipiti","Femorali","Glutei","Adduttori","Polpacci","Core","Collo","Altro"];
@@ -628,7 +631,7 @@ function validateProgram(obj, rejectEmpty){
       const weightUnitValue=String(e.weightUnit || e.weight_unit || "kg").toLowerCase();
       if(!["kg","lb","lbs"].includes(weightUnitValue))throw Error(name+": unità di carico non valida (kg o lb).");
       if(!MUSCLE_OPTIONS.includes(muscle)) throw Error(name+": muscolo non riconosciuto: "+muscle);
-      return { id:/^[a-zA-Z0-9_-]{1,90}$/.test(String(e.id||""))?String(e.id):`d${i}e${j}`, name, sets, reps, rest, muscle, rir, weightUnit:weightUnitValue==="lbs"?"lb":weightUnitValue, load:["heavy","medium","light"].includes(e.load)?e.load:"medium",loadTxt:"Personalizzato", tip:String(e.tip||e.notes||`RIR ${rir}. Mantieni una tecnica controllata.`).slice(0,500),bw:Boolean(e.bw),variants:Array.isArray(e.variants)?e.variants.filter(v=>typeof v==="string").slice(0,8).map(v=>v.slice(0,90)):[]};
+      return { id:/^[a-zA-Z0-9_-]{1,90}$/.test(String(e.id||""))?String(e.id):`d${i}e${j}`, name, sets, reps, rest, muscle, rir, weightUnit:weightUnitValue==="lbs"?"lb":weightUnitValue, load:["heavy","medium","light"].includes(e.load)?e.load:"medium",loadTxt:"Personalizzato", tip:String(e.tip||e.notes||`RIR ${rir}. Mantieni una tecnica controllata.`).slice(0,500),bw:Boolean(e.bw),unilateral:e.unilateral===true,variants:Array.isArray(e.variants)?e.variants.filter(v=>typeof v==="string").slice(0,8).map(v=>v.slice(0,90)):[]};
     });
     return {weekday:wd,id:/^[a-zA-Z0-9_-]{1,90}$/.test(String(d.id||""))?String(d.id):`day${i}`, tab:String(d.tab||d.name||`G${i+1}`).slice(0,12),tabSub:String(d.tabSub||"Scheda").slice(0,20),title:String(d.title||d.name||`Giorno ${i+1}`).slice(0,85),sub:String(d.sub||"Scheda importata").slice(0,100),note:String(d.note||"").slice(0,600),ex};
   });
@@ -689,88 +692,177 @@ function exEntry(ex, create=false){
   let raw = normalizeRaw(ex, s[ex.id]);
   if(!raw && create){
     stampSessionVersion();
-    raw = {variant: ex.name, identity:biomechKey(ex.name), muscle:ex.muscle, sets: Array.from({length:ex.sets}, () => ({w:"",r:"",d:false}))};
+    raw = {variant: ex.name, identity:biomechKey(ex.name), muscle:ex.muscle, unilateral:ex.unilateral===true, sets: Array.from({length:ex.sets}, () => ({w:"",r:"",d:false}))};
   }
-  if(raw && create){if(!raw.identity)raw.identity=biomechKey(raw.variant||ex.name); s[ex.id] = raw;}
+  if(raw && create){if(!raw.identity)raw.identity=biomechKey(raw.variant||ex.name); if(raw.unilateral===undefined)raw.unilateral=ex.unilateral===true; s[ex.id] = raw;}
   return raw;
 }
 // Cerca lo storico dell'esercizio attuale e, solo dopo conferma dell'utente,
 // gli ID delle vecchie schede associati alla medesima variante biomeccanica.
-function automaticHistorySource(ex,variant){
- // Aggancio conservativo: nome normalizzato identico, un solo ID storico candidato.
- // Se la variante o il macchinario sono ambigui, richiedi il collegamento manuale.
- if(biomechKey(variant)!==biomechKey(ex.name))return null;
- const candidates=historicalCandidates(ex).filter(c=>biomechKey(c.variant)===biomechKey(variant));
- if(candidates.length!==1)return null;
- const duplicate=PROGRAM.flatMap(d=>d.ex).filter(e=>e.id!==ex.id&&biomechKey(e.name)===biomechKey(ex.name));
- if(duplicate.length)return null;
- return {sourceId:candidates[0].id,sourceVariant:candidates[0].variant,targetVariant:variant,automatic:true};
-}
-function historyRecords(ex,variant,options={}){
- const db=Store.load(), links=historyLinks();
- const link=links[ex.id]||automaticHistorySource(ex,variant);
- const target=biomechKey(variant);
- const result=[];
- Object.keys(db.sessions||{}).forEach(k=>{
-  if(!options.includeCurrent && (k===sessionKey() || k.split("__")[0]>=state.date))return;
-  const sess=db.sessions[k]||{};
-  // Prima cerca l'ID corrente; non interpreta automaticamente ID di altre schede.
-  const direct=normalizeRaw(ex,sess[ex.id]);
-  if(direct && !direct.skipped && biomechKey(direct.variant||ex.name)===target && (!direct.identity||direct.identity===target) && direct.sets?.some(x=>x.d||x.w||x.r))result.push({k,raw:direct,sourceId:ex.id});
-  if(link && link.sourceId!==ex.id && biomechKey(link.targetVariant)===target){
-    const raw=normalizeRaw(ex,sess[link.sourceId]);
-    if(raw && !raw.skipped && biomechKey(raw.variant||link.sourceVariant)===biomechKey(link.sourceVariant) && (!raw.identity||raw.identity===biomechKey(link.sourceVariant)) && raw.sets?.some(x=>x.d||x.w||x.r))result.push({k,raw,sourceId:link.sourceId});
-  }
- });
- result.sort((a,b)=>a.k.localeCompare(b.k));
- return result;
-}
-function lastPerformance(ex,variant){
- const rows=historyRecords(ex,variant,{includeCurrent:false});
- if(!rows.length)return null;
- const last=rows[rows.length-1];
- return {date:last.k.split("__")[0],sets:last.raw.sets};
-}
-function bestWeightBefore(ex,variant){
- let best=null;
- historyRecords(ex,variant,{includeCurrent:false}).forEach(({raw})=>raw.sets.forEach(set=>{
-  const w=parseFloat(set.w);
-  if(set.d && !Number.isNaN(w) && (best===null||w>best))best=w;
- }));
- return best;
+// v3.2.2 — motore di storico unico: i collegamenti sono persistenti, transitivi,
+// e ogni record viene verificato individualmente prima di diventare riferimento.
+function completedHistoricalEntry(raw){
+ if(!raw)return false;
+ const e=Array.isArray(raw)?{sets:raw}:raw;
+ if(e.skipped || !Array.isArray(e.sets) || !e.sets.length)return false;
+ return e.sets.every(x=>x && x.d===true && x.r!=="" && x.r!=null && Number.isFinite(Number(x.r)));
 }
 function historicalCandidates(ex){
  const result=new Map(),db=Store.load();
- Object.entries(db.sessions||{}).forEach(([k,session])=>Object.entries(session||{}).forEach(([id,raw])=>{
-  if(id===ex.id || !raw)return;
-  const variant=String((!Array.isArray(raw)&&raw.variant)||'').trim();
-  if(!variant)return; // vecchi array senza nome: evitare identificazioni inventate
+ Object.entries(db.sessions||{}).forEach(([k,sess])=>Object.entries(sess||{}).forEach(([id,raw])=>{
+  if(id===ex.id||!raw)return;
+  const variant=String((!Array.isArray(raw)&&raw.variant)||"").trim();
+  if(!variant)return; // mai inferire la variante da vecchi array anonimi
   const sets=Array.isArray(raw)?raw:raw.sets;
-  if(!Array.isArray(sets)||!sets.some(x=>x.d && x.r!==''))return;
-  const key=id+'\u0000'+variant;
-  const o=result.get(key)||{id,variant,count:0,lastDate:'',sample:sets};
-  o.count++;if(k.slice(0,10)>o.lastDate){o.lastDate=k.slice(0,10);o.sample=sets;}
-  result.set(key,o);
+  if(!Array.isArray(sets)||!sets.some(x=>x?.d===true && x.r!==""))return;
+  const key=id+"\u0000"+variant;
+  const item=result.get(key)||{id,variant,count:0,lastDate:"",sample:sets};
+  item.count++;
+  if(k.slice(0,10)>item.lastDate){item.lastDate=k.slice(0,10);item.sample=sets;}
+  result.set(key,item);
  }));
  return [...result.values()].sort((a,b)=>{
-  const aScore=biomechKey(a.variant)===biomechKey(ex.name)?1:0;
-  const bScore=biomechKey(b.variant)===biomechKey(ex.name)?1:0;
-  return bScore-aScore || b.lastDate.localeCompare(a.lastDate);
+  const am=biomechKey(a.variant)===biomechKey(ex.name)?1:0;
+  const bm=biomechKey(b.variant)===biomechKey(ex.name)?1:0;
+  return bm-am || b.lastDate.localeCompare(a.lastDate);
  });
+}
+// Restituisce la catena degli ID con varianti confermate (manuali o auto-esatte).
+function linkedHistorySources(ex,variant){
+ const target=biomechKey(variant),links=historyLinks();
+ const result=new Map([[ex.id,target]]),todo=[ex.id];
+ const explicit=links[ex.id];
+ // Il link manuale ha priorità sull'auto; nessuna corrispondenza sfocata.
+ if(!explicit && target===biomechKey(ex.name) && PROGRAM.flatMap(d=>d.ex).filter(e=>e.id!==ex.id && biomechKey(e.name)===target).length===0){
+  const candidates=historicalCandidates(ex).filter(c=>biomechKey(c.variant)===target);
+  if(candidates.length===1){
+   result.set(candidates[0].id,biomechKey(candidates[0].variant));
+   todo.push(candidates[0].id);
+  }
+ }
+ while(todo.length){
+  const id=todo.pop(),rel=links[id];
+  if(!rel||typeof rel.sourceId!=="string"||!rel.sourceId||result.has(rel.sourceId))continue;
+  const known=result.get(id);
+  if(biomechKey(rel.targetVariant)!==known)continue;
+  result.set(rel.sourceId,biomechKey(rel.sourceVariant));
+  todo.push(rel.sourceId);
+ }
+ return result;
+}
+// Conserva l'ID del programma per la sessione, ma collega le vecchie serie con
+// una relazione dedicata. Se la corrispondenza non e' univoca, non fa nulla.
+function linkImportedExercises(nextDays,previousDays){
+ const links=historyLinks(),prev=(previousDays||[]).flatMap(d=>d.ex||[]);
+ const fresh=nextDays.flatMap(d=>d.ex||[]),count=new Map();
+ fresh.forEach(e=>{const key=biomechKey(e.name);count.set(key,(count.get(key)||0)+1);});
+ let changed=false;
+ for(const ex of fresh){
+  if(links[ex.id] || count.get(biomechKey(ex.name))!==1)continue;
+  const key=biomechKey(ex.name);
+  const previous=prev.filter(e=>e.id!==ex.id && biomechKey(e.name)===key);
+  let source=null;
+  if(previous.length===1)source={id:previous[0].id,variant:previous[0].name};
+  else if(previous.length===0){
+   const options=historicalCandidates(ex).filter(c=>biomechKey(c.variant)===key);
+   // Piu' ID possono essere un unico gruppo SOLO se già collegati da
+   // associazioni verificate nelle precedenti versioni.
+   const ids=new Set(options.map(c=>c.id));
+   const roots=options.filter(c=>!([...ids].some(id=>links[id]?.sourceId===c.id)));
+   if(roots.length===1)source=roots[0];
+  }
+  if(source && source.id!==ex.id){
+   links[ex.id]={sourceId:source.id,sourceVariant:source.variant,targetVariant:ex.name,automatic:true,linkedAt:new Date().toISOString()};
+   changed=true;
+  }
+ }
+ if(changed)writeJSON(HISTORY_LINKS_KEY,links);
+}
+function automaticHistorySource(ex,variant){
+ if(biomechKey(variant)!==biomechKey(ex.name))return null;
+ const options=historicalCandidates(ex).filter(c=>biomechKey(c.variant)===biomechKey(variant));
+ return options.length===1 ? {sourceId:options[0].id,sourceVariant:options[0].variant,targetVariant:variant,automatic:true}:null;
+}
+function isCompletedHistoricalSession(key,data){
+ const meta=workoutMeta()[key];
+ if(meta?.finishedAt)return true;
+ const entries=Object.values(data||{}).filter(x=>x!=null);
+ return entries.length>0 && entries.every(x=>{
+  const e=Array.isArray(x)?{sets:x}:x;
+  return e.skipped===true || completedHistoricalEntry(e);
+ });
+}
+// Questa funzione e' l'UNICA fonte di verità per ultimo allenamento, coach,
+// grafici, progressi e statistiche. Le date provengono dalle chiavi delle sedute,
+// non da linkedAt, importazioni o timestamp di modifica della scheda.
+function historyRecords(ex,variant,options={}){
+ const db=Store.load(), sources=linkedHistorySources(ex,variant),result=[];
+ const currentKey=sessionKey(), nowDate=state.date, meta=workoutMeta();
+ Object.entries(db.sessions||{}).forEach(([k,sess])=>{
+  const date=k.split("__")[0];
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>nowDate)return;
+  const sameKey=k===currentKey;
+  const completedSession=isCompletedHistoricalSession(k,sess);
+  for(const [id,expectedVariant] of sources){
+   if(!Object.prototype.hasOwnProperty.call(sess,id))continue;
+   const raw=normalizeRaw(ex,sess[id]);
+   if(!raw||raw.skipped || !Array.isArray(raw.sets))continue;
+   const actual=biomechKey(raw.variant|| (id===ex.id?ex.name:expectedVariant));
+   if(actual!==expectedVariant || (raw.identity && raw.identity!==expectedVariant))continue;
+   if(!raw.sets.some(x=>x?.d===true && x.r!=="" && x.r!=null))continue;
+   if(!options.includeCurrent){
+    // La registrazione ancora in lavorazione non può suggerire se stessa.
+    // IMPORTANTE: un vecchio ID completato sotto la stessa chiave di oggi
+    // (es. modifica scheda dopo la seduta) deve invece essere consultabile.
+    if(sameKey && id===ex.id && !(completedSession && completedHistoricalEntry(raw)))continue;
+    if(sameKey && !completedHistoricalEntry(raw))continue;
+    if(!completedSession && !completedHistoricalEntry(raw))continue;
+   }
+   result.push({k,raw,sourceId:id,completedAt:Number(meta[k]?.finishedAt)||0});
+  }
+ });
+ // Una seduta appare al massimo una volta, anche con ID nuovi e vecchi
+ // nella stessa chiave. Preferisci il record con più serie completate.
+ const unique=new Map();
+ for(const r of result){
+  const old=unique.get(r.k);
+  const score=x=>x.raw.sets.filter(s=>s.d===true&&s.r!=="").length;
+  if(!old||score(r)>score(old)||(score(r)===score(old)&&r.sourceId===ex.id))unique.set(r.k,r);
+ }
+ return [...unique.values()].sort((a,b)=>{
+  const da=a.k.slice(0,10),db=b.k.slice(0,10);
+  return da.localeCompare(db) || a.completedAt-b.completedAt || a.k.localeCompare(b.k);
+ });
+}
+function lastPerformance(ex,variant){
+ const rows=historyRecords(ex,variant);
+ if(!rows.length)return null;
+ const last=rows[rows.length-1];
+ return {date:last.k.slice(0,10),sets:last.raw.sets,sourceId:last.sourceId};
+}
+function bestWeightBefore(ex,variant){
+ let best=null;
+ historyRecords(ex,variant).forEach(({raw})=>raw.sets.forEach(set=>{
+  const w=parseFloat(set.w);
+  if(set.d && Number.isFinite(w) && (best===null||w>best))best=w;
+ }));
+ return best;
 }
 function openHistoryLinker(exId){
  const ex=day()?.ex.find(e=>e.id===exId);if(!ex)return;
  const candidates=historicalCandidates(ex);
  const linked=historyLinks()[exId];
- const cards=candidates.map((c,i)=>`<div class="preview-day"><b>${safe(c.variant)}</b><small>${c.count} sedute · Ultima ${safe(c.lastDate)} · ID precedente: ${safe(c.id)}</small><div class="builder-controls"><button data-history-link="${i}">Collega a questo esercizio</button></div></div>`).join('');
- openSheet(`<h2>Collega storico precedente</h2><p class="sub">Esercizio nuovo: <b>${safe(ex.name)}</b>. Il collegamento non modifica le vecchie serie né i carichi. Conferma soltanto se il macchinario, la presa e la variante sono realmente confrontabili. Se sono diversi, lascia separati gli storici.</p>${linked?`<div class="preview-day"><b>Collegato a ${safe(linked.sourceVariant)}</b><small>ID ${safe(linked.sourceId)}</small><button class="big-btn" id="unlinkHistory">Rimuovi collegamento</button></div>`:''}${cards||'<p>Nessuna registrazione precedente identificabile. Puoi mantenere il nuovo storico separato.</p>'}<button class="big-btn" id="linkerBack">Torna alla scheda</button>`);
- $('linkerBack').onclick=()=>{closeSheet();renderList();};
- if(linked)$('unlinkHistory').onclick=()=>{if(!confirm('Rimuovere questo collegamento? I dati originali restano intatti.'))return;const x=historyLinks();delete x[exId];writeJSON(HISTORY_LINKS_KEY,x);openHistoryLinker(exId);renderList();};
- document.querySelectorAll('[data-history-link]').forEach(b=>b.onclick=()=>{
+ const cards=candidates.map((c,i)=>`<div class="preview-day"><b>${safe(c.variant)}</b><small>${c.count} sedute · Ultima ${safe(c.lastDate)} · ID precedente: ${safe(c.id)}</small><div class="builder-controls"><button data-history-link="${i}">Collega a questo esercizio</button></div></div>`).join("");
+ openSheet(`<h2>Collega storico precedente</h2><p class="sub">Esercizio nuovo: <b>${safe(ex.name)}</b>. Il collegamento non modifica le vecchie serie né i carichi. Conferma soltanto se il macchinario, la presa e la variante sono realmente confrontabili. Se sono diversi, lascia separati gli storici.</p>${linked?`<div class="preview-day"><b>Collegato a ${safe(linked.sourceVariant)}</b><small>ID ${safe(linked.sourceId)}</small><button class="big-btn" id="unlinkHistory">Rimuovi collegamento</button></div>`:""}${cards||"<p>Nessuna registrazione precedente identificabile. Puoi mantenere il nuovo storico separato.</p>"}<button class="big-btn" id="linkerBack">Torna alla scheda</button>`);
+ $("linkerBack").onclick=()=>{closeSheet();renderList();};
+ if(linked)$("unlinkHistory").onclick=()=>{if(!confirm("Rimuovere questo collegamento? I dati originali restano intatti."))return;const x=historyLinks();delete x[exId];writeJSON(HISTORY_LINKS_KEY,x);openHistoryLinker(exId);renderList();};
+ document.querySelectorAll("[data-history-link]").forEach(b=>b.onclick=()=>{
   const c=candidates[Number(b.dataset.historyLink)];
   if(!confirm(`Confermi che “${c.variant}” e “${ex.name}” si riferiscono allo stesso esercizio, stessa presa e macchina confrontabile?\n\nLe registrazioni resteranno separate nei dati, ma compariranno insieme nel coach.`))return;
   const x=historyLinks();x[exId]={sourceId:c.id,sourceVariant:c.variant,targetVariant:ex.name,linkedAt:new Date().toISOString()};
-  writeJSON(HISTORY_LINKS_KEY,x);closeSheet();renderList();showToast('Storico precedente collegato');
+  writeJSON(HISTORY_LINKS_KEY,x);
+  // Nessun reload: ricalcola da Store.load() e dal collegamento persistente.
+  closeSheet();renderList();showToast("Storico precedente collegato");
  });
 }
 
@@ -805,6 +897,7 @@ function suggestion(ex,variant){
   const hasWeights=weightValues.every(v=>v!==null && Number.isFinite(v));
   const sameLoad=hasWeights && weightValues.every(v=>v===weightValues[0]);
   const total=reps.reduce((a,b)=>a+b,0);
+  const sideContext=ex.unilateral===true?" Ripetizioni minime per lato (non sommare i due lati).":"";
   const commonLoad=sameLoad ? weightValues[0] : null;
   const loadText=ex.bw?(commonLoad>0?`+${weightText(commonLoad,ex)} di zavorra`:`il corpo libero`):commonLoad!==null?`${weightText(commonLoad,ex)}`:`il carico precedente`;
   if(completed.length!==ex.sets)return `Hai registrato ${completed.length} serie su ${ex.sets} previste. <b>Ripeti il carico e completa il programma</b> prima di aumentarlo.`;
@@ -814,12 +907,12 @@ function suggestion(ex,variant){
     const mode=coachingMode();
     const inc=weightUnit(ex)==="lb"? Math.round(mode.increment/KG_PER_LB*10)/10:mode.increment;
     const suffix=ex.bw?"di zavorra, se appropriata":"sul macchinario, se disponibile";
-    return `Ultima seduta: ${reps.join(" / ")} rip. (totale ${total}). <b>Hai raggiunto ${ex.sets} × ${max}.</b> Per ${safe(mode.goal.toLowerCase())} (${mode.level}) valuta un incremento minimo di circa <b>${inc} ${weightUnit(ex)}</b> ${suffix}, soltanto se tecnica e RIR ${ex.rir} erano rispettati. In alternativa ripeti il carico per confermare il risultato.`;
+    return `Ultima seduta: ${reps.join(" / ")} rip. (totale ${total}). <b>Hai raggiunto ${ex.sets} × ${max}.</b> Per ${safe(mode.goal.toLowerCase())} (${mode.level}) valuta un incremento minimo di circa <b>${inc} ${weightUnit(ex)}</b> ${suffix}, soltanto se tecnica e RIR ${ex.rir} erano rispettati. In alternativa ripeti il carico per confermare il risultato.${sideContext}`;
   }
   const target=[...reps];
   for(let i=target.length-1;i>=0;i--){if(target[i]<max){target[i]++;break;}}
   const mode=coachingMode();
-  return `Obiettivo ${safe(mode.goal)} · livello ${mode.level}. Ultima seduta: <b>${reps.join(" / ")} rip.</b> (totale ${total}). Mantieni <b>${loadText}</b> e prova <b>${target.join(" / ")}</b> (totale ${total+1}), conservando tecnica e RIR ${ex.rir}. È un suggerimento, non un obbligo.`;
+  return `Obiettivo ${safe(mode.goal)} · livello ${mode.level}. Ultima seduta: <b>${reps.join(" / ")} rip.</b> (totale ${total}). Mantieni <b>${loadText}</b> e prova <b>${target.join(" / ")}</b> (totale ${total+1}), conservando tecnica e RIR ${ex.rir}. È un suggerimento, non un obbligo.${sideContext}`;
 }
 
 /* =========================================================
@@ -868,6 +961,7 @@ function renderList(){
     const wPh = ex.bw ? "0" : unit;
     const sugg = suggestion(ex, variant);
     const threshold = parseRepRange(ex.reps)[1];
+    const unilateralHint=ex.unilateral===true ? `<div class="unilateral-note"><b>Unilaterale · ripetizioni per lato:</b> registra per ogni serie il numero minore tra lato destro e sinistro. Completa entrambi i lati prima del flag verde e del recupero.</div>` : "";
 
     const setRows = rows.map((s,i) => {
       const w = parseFloat(s.w);
@@ -890,7 +984,7 @@ function renderList(){
           <div class="ex-meta">
             <span class="num">${ex.sets}×${ex.reps}</span>
             <span><i class="dot ${ex.load}"></i>${safe(ex.loadTxt)}</span>
-            <span>⏱ ${fmt(effectiveRest(ex))}</span><span>⚖ ${weightUnit(ex)}</span>
+            <span>⏱ ${fmt(effectiveRest(ex))}</span><span>⚖ ${weightUnit(ex)}</span>${ex.unilateral===true?"<span>↔ Unilaterale</span>":""}
           </div>
         </div>
         <button class="info-btn" data-variant="${ex.id}" aria-label="Cambia variante">⇄</button>
@@ -898,9 +992,10 @@ function renderList(){
       </div>
       <div class="tip" id="tip-${ex.id}">${safe(ex.tip)}</div>
       ${skipped ? `<div class="previous-workout"><strong>Saltato in questa seduta</strong><div class="muted">${safe(entry.skipReason||"Nessun motivo indicato")}. La scheda originale non cambia.</div></div>` : previousWorkoutBox(ex, variant)}
+      ${!skipped && unilateralHint}
       ${!skipped && sugg ? `<div class="suggest"><b>→</b><span>${sugg}<br><small>Target aumento: ${ex.sets} × ${threshold} rip. a carico costante, tecnica stabile e RIR ${ex.rir}.</small></span></div>` : ""}
       <div class="sets">
-        <div class="set-head"><span></span><span>${unit==="sec"?"zav.":`Carico (${unit})`}</span><span>${unit==="sec"?"Secondi":"Reps"}</span><span></span></div>
+        <div class="set-head"><span></span><span>${unit==="sec"?"zav.":`Carico (${unit})`}</span><span>${unit==="sec"?"Secondi":ex.unilateral===true?"Rip. min/lato":"Reps"}</span><span></span></div>
         ${skipped ? `<button class="big-btn" data-unskip="${ex.id}">Ripristina esercizio per oggi</button>` : setRows}
         ${String(getProfile().limitations||"").trim() ? `<div class="last">Se hai limitazioni attive, segui le indicazioni del professionista e modifica l'esercizio se necessario.</div>` : ""}
         <div class="set-actions">
@@ -1492,7 +1587,7 @@ Lat machine presa neutra | 3x8-12 | 180 | Dorso
 Rematore con supporto al petto | 3x10 | 180 | Dorso
 # Giovedì - Gambe
 Leg curl seduto | 3x10-15 | 180 | Femorali
-Usa ESATTAMENTE questi nomi per muscle: Petto, Dorso, Spalle, Bicipiti, Tricipiti, Quadricipiti, Femorali, Glutei, Adduttori, Polpacci, Core, Collo, Altro. La terza colonna e' il recupero in secondi (15-600). La seconda e' serie x ripetizioni, per esempio 3x8-12. Se i giorni sono flessibili usa intestazioni # Giorno A, # Giorno B ecc., in numero uguale a sessionsPerWeek. Se sono fissi rispetta i giorni trainingWeekdays. Non inserire tabelle markdown, trattini prima degli esercizi, elenchi numerati, commenti né testo prima o dopo: proGYM deve poter interpretare direttamente ogni riga. Considera obiettivo, esperienza, priorita, tempo disponibile, attrezzature, recuperi e preferenze. Se sono presenti limitazioni, non formulare diagnosi o promesse di sicurezza.
+Usa ESATTAMENTE questi nomi per muscle: Petto, Dorso, Spalle, Bicipiti, Tricipiti, Quadricipiti, Femorali, Glutei, Adduttori, Polpacci, Core, Collo, Altro. La terza colonna e' il recupero in secondi (15-600). La seconda e' serie x ripetizioni, per esempio 3x8-12. Una quinta colonna opzionale puo' contenere Unilaterale: in quel caso ogni serie registra il numero minore di ripetizioni effettuate tra lato destro e sinistro. Esempio: Pulley unilaterale | 2x10-15 | 180 | Dorso | Unilaterale. Se i giorni sono flessibili usa intestazioni # Giorno A, # Giorno B ecc., in numero uguale a sessionsPerWeek. Se sono fissi rispetta i giorni trainingWeekdays. Non inserire tabelle markdown, trattini prima degli esercizi, elenchi numerati, commenti né testo prima o dopo: proGYM deve poter interpretare direttamente ogni riga. Considera obiettivo, esperienza, priorita, tempo disponibile, attrezzature, recuperi e preferenze. Se sono presenti limitazioni, non formulare diagnosi o promesse di sicurezza.
 
 PROFILO E PREFERENZE:
 `;
@@ -1535,8 +1630,8 @@ const EXERCISE_MUSCLES = [
 function recognizeMuscle(name){return EXERCISE_MUSCLES.find(([re])=>re.test(name))?.[1]||null;}
 const COACH_PROMPT = `Agisci come un preparatore atletico basato sulle evidenze. Crea una scheda personalizzata in base al profilo che ti fornirò. Non formulare diagnosi e non dichiarare sicuri esercizi per eventuali infortuni.
 Restituisci SOLO un oggetto JSON valido, SENZA blocchi markdown, SENZA recinzioni markdown di codice, SENZA introduzioni, SENZA commenti, SENZA testo prima o dopo. Il risultato deve iniziare con { e terminare con }. Questo oggetto servirà per importare la scheda direttamente nell'app proGYM. Puoi inserire spiegazioni tecniche concise solo nei campi note e notes. Usa esattamente questa struttura:
-{"schemaVersion":"1.0","program":{"name":"Nome programma","days":[{"name":"Lunedì - Pull","tab":"Lun","weekday":1,"sub":"Focus dorsali","note":"Indicazioni facoltative","exercises":[{"name":"Lat machine presa neutra","sets":3,"reps":{"min":8,"max":12},"rir":2,"restSeconds":180,"weightUnit":"kg","muscle":"Dorso","notes":"Consigli tecnici sintetici","variants":["Lat machine convergente"]}]}]}}
-Usa solo questi valori per muscle: Petto, Dorso, Spalle, Bicipiti, Tricipiti, Quadricipiti, Femorali, Glutei, Adduttori, Polpacci, Core, Collo, Altro. Se scheduleMode è "flexible", genera esattamente sessionsPerWeek giornate ordinate (A, B, C...) e usa weekday:null: l’atleta sceglierà quando allenarsi, senza giorni fissi. Se è "fixed", ogni giornata deve avere weekday: 1=lunedì, 2=martedì, 3=mercoledì, 4=giovedì, 5=venerdì, 6=sabato, 7=domenica, rispettando esattamente i giorni selezionati nel profilo. Da 1 a 7 giornate e da 1 a 25 esercizi/giorno, serie 1–10, recupero 15–600 secondi. Evita esercizi contro le limitazioni che descriverò, segnala la necessità di valutazione sanitaria se pertinente e non inventare dati. Non includere nome, data di nascita o dati sanitari nel JSON della scheda. Le limitazioni servono soltanto per scegliere esercizi appropriati: se ci sono segnala che serve parere professionale, non formulare diagnosi. Considera anche il campo goalDetails, la durata massima, attrezzatura e preferenze. Genera un JSON completo, non troncato e non un esempio parziale. Ogni esercizio deve avere tutti i campi richiesti e reps come oggetto {"min":numero,"max":numero}. Non inserire virgole finali e non aggiungere testo descrittivo fuori dal JSON. Imposta restSeconds e weightUnit ("kg" oppure "lb") per ogni esercizio; se restMode è global, usa defaultRestSeconds come preferenza di partenza, salvo giustificazioni tecniche.
+{"schemaVersion":"1.0","program":{"name":"Nome programma","days":[{"name":"Lunedì - Pull","tab":"Lun","weekday":1,"sub":"Focus dorsali","note":"Indicazioni facoltative","exercises":[{"name":"Lat machine presa neutra","sets":3,"reps":{"min":8,"max":12},"rir":2,"restSeconds":180,"weightUnit":"kg","muscle":"Dorso","notes":"Consigli tecnici sintetici","variants":["Lat machine convergente"],"unilateral":false}]}]}}
+Usa solo questi valori per muscle: Petto, Dorso, Spalle, Bicipiti, Tricipiti, Quadricipiti, Femorali, Glutei, Adduttori, Polpacci, Core, Collo, Altro. Se scheduleMode è "flexible", genera esattamente sessionsPerWeek giornate ordinate (A, B, C...) e usa weekday:null: l’atleta sceglierà quando allenarsi, senza giorni fissi. Se è "fixed", ogni giornata deve avere weekday: 1=lunedì, 2=martedì, 3=mercoledì, 4=giovedì, 5=venerdì, 6=sabato, 7=domenica, rispettando esattamente i giorni selezionati nel profilo. Da 1 a 7 giornate e da 1 a 25 esercizi/giorno, serie 1–10, recupero 15–600 secondi. Evita esercizi contro le limitazioni che descriverò, segnala la necessità di valutazione sanitaria se pertinente e non inventare dati. Non includere nome, data di nascita o dati sanitari nel JSON della scheda. Le limitazioni servono soltanto per scegliere esercizi appropriati: se ci sono segnala che serve parere professionale, non formulare diagnosi. Considera anche il campo goalDetails, la durata massima, attrezzatura e preferenze. Genera un JSON completo, non troncato e non un esempio parziale. Ogni esercizio deve avere tutti i campi richiesti e reps come oggetto {"min":numero,"max":numero}. Non inserire virgole finali e non aggiungere testo descrittivo fuori dal JSON. Imposta unilateral:true per gli esercizi eseguiti un lato alla volta (es. pulley unilaterale e hammer curl alternato), altrimenti unilateral:false. Per unilateral:true, il campo ripetizioni è il MINIMO delle ripetizioni completate dai due lati per ogni serie; non sommare mai destra e sinistra. Imposta restSeconds e weightUnit ("kg" oppure "lb") per ogni esercizio; se restMode è global, usa defaultRestSeconds come preferenza di partenza, salvo giustificazioni tecniche.
 
 PROFILO E PREFERENZE DA CONSIDERARE (scrivo qui sotto):
 `;
@@ -1614,12 +1709,12 @@ const MANUAL_DRAFT_KEY="progym_manual_draft_v24";
 const WEEKDAYS=["","Lunedì","Martedì","Mercoledì","Giovedì","Venerdì","Sabato","Domenica"];
 let manualDraft=null;
 function blankManualDay(weekday=1){return {name:(WEEKDAYS[weekday]||'Giornata')+' · Allenamento',weekday,exercises:[]};}
-function blankManualExercise(){const p=getProfile();return {name:"",sets:3,reps:"8-12",restSeconds:Number(p.defaultRestSeconds)||180,muscle:"Altro",weightUnit:"kg",notes:""};}
+function blankManualExercise(){const p=getProfile();return {name:"",sets:3,reps:"8-12",restSeconds:Number(p.defaultRestSeconds)||180,muscle:"Altro",weightUnit:"kg",unilateral:false,notes:""};}
 function openManualBuilder(){
  try{manualDraft=JSON.parse(localStorage.getItem(MANUAL_DRAFT_KEY));}catch(_){manualDraft=null;}
  if(!manualDraft){
   if(PROGRAM.length){
-   manualDraft={name:programName(),days:PROGRAM.map(d=>({id:d.id,name:d.title,weekday:d.weekday,exercises:d.ex.map(e=>({id:e.id,name:e.name,sets:e.sets,reps:e.reps,restSeconds:e.rest,muscle:e.muscle,weightUnit:weightUnit(e),notes:e.tip||""}))}))};
+   manualDraft={name:programName(),days:PROGRAM.map(d=>({id:d.id,name:d.title,weekday:d.weekday,exercises:d.ex.map(e=>({id:e.id,name:e.name,sets:e.sets,reps:e.reps,restSeconds:e.rest,muscle:e.muscle,weightUnit:weightUnit(e),unilateral:e.unilateral===true,notes:e.tip||""}))}))};
   }else{const p=getProfile();const wd=p.scheduleMode==="flexible"?null:(p.trainingWeekdays?.[0]||1);manualDraft={name:"La mia scheda",days:[blankManualDay(wd)]};}
  }
  renderManualBuilder();
@@ -1641,6 +1736,7 @@ function captureManual(){
    e.restSeconds=Number(en.querySelector('[data-mb-rest]').value);
    e.muscle=en.querySelector('[data-mb-muscle]').value;
    e.weightUnit=en.querySelector('[data-mb-unit]').value;
+   e.unilateral=en.querySelector('[data-mb-unilateral]').checked;
    e.notes=en.querySelector('[data-mb-notes]').value.slice(0,500);
   });
  });persistManual();
@@ -1657,6 +1753,7 @@ function renderManualBuilder(){
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Serie<input type="number" min="1" max="10" data-mb-sets value="${e.sets}"></label><label class="profile-field">Ripetizioni<input data-mb-reps value="${safeAttr(e.reps)}" placeholder="8-12"></label></div>
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Recupero (sec)<input type="number" min="15" max="600" step="15" data-mb-rest value="${e.restSeconds}"></label><label class="profile-field">Gruppo muscolare<select data-mb-muscle>${MUSCLE_OPTIONS.map(m=>`<option ${m===e.muscle?'selected':''}>${m}</option>`).join('')}</select></label></div>
  <label class="profile-field">Unità del carico<select data-mb-unit><option value="kg" ${e.weightUnit!=="lb"?'selected':''}>Chilogrammi (kg)</option><option value="lb" ${e.weightUnit==="lb"?'selected':''}>Libbre (lb)</option></select></label>
+ <label class="profile-field" style="display:flex;align-items:center;gap:10px;line-height:1.4"><input type="checkbox" data-mb-unilateral style="width:22px;height:22px;flex-shrink:0" ${e.unilateral===true?"checked":""}>Unilaterale: registra le ripetizioni del lato con meno ripetizioni (per serie)</label>
  <label class="profile-field">Indicazioni (facoltative)<input data-mb-notes value="${safeAttr(e.notes||'')}" placeholder="Es. movimento controllato"></label>
  </div>`).join('')}
  <button class="big-btn" data-mb-add-ex="${i}">+ Aggiungi esercizio</button></div>`).join('');
@@ -1703,17 +1800,19 @@ function parseGuidedWorkoutText(raw){
   }
   if(!line.includes('|'))throw Error('Riga '+(i+1)+' non riconosciuta. Usa: Nome | 3x8-12 | 180 | Dorso');
   if(!current){const first=Number(getProfile().trainingWeekdays?.[0])||1;current=blankManualDay(first);days.push(current);}
-  const x=line.split('|').map(v=>v.trim());if(x.length<2||x.length>4)throw Error('Riga '+(i+1)+': usa Nome | 3x8-12 | 180 | Dorso');
+  const x=line.split('|').map(v=>v.trim());if(x.length<2||x.length>5)throw Error('Riga '+(i+1)+': usa Nome | 3x8-12 | 180 | Dorso | Unilaterale (opzionale)');
   const match=x[1].match(/^(\d+)\s*[x×]\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i);if(!match)throw Error('Riga '+(i+1)+': formato serie/ripetizioni non valido.');
   let muscle=x[3]||recognizeMuscle(x[0])||'Altro';muscle=MUSCLE_OPTIONS.find(m=>m.toLowerCase()===muscle.toLowerCase())||'Altro';
-  current.exercises.push({name:x[0],sets:Number(match[1]),reps:match[3]?match[2]+'-'+match[3]:match[2],restSeconds:Number(x[2]||getProfile().defaultRestSeconds||180),muscle});
+  const side=(x[4]||'').trim().toLowerCase();
+  if(side&&!['unilaterale','bilaterale','mono','due lati'].includes(side))throw Error('Riga '+(i+1)+': il quinto campo, se presente, deve essere Unilaterale o Bilaterale.');
+  current.exercises.push({name:x[0],sets:Number(match[1]),reps:match[3]?match[2]+'-'+match[3]:match[2],restSeconds:Number(x[2]||getProfile().defaultRestSeconds||180),muscle,unilateral:['unilaterale','mono'].includes(side)});
  }
  const p=getProfile();const avail=p.trainingWeekdays||[];const used=new Set();
  for(const d of days){if(p.scheduleMode==='flexible'){d.weekday=null;continue;}if(!d.weekday||used.has(d.weekday)){d.weekday=[...avail,1,2,3,4,5,6,7].find(n=>!used.has(Number(n)))||1;}used.add(d.weekday);}
  return {schemaVersion:'1.0',program:{name:'Scheda da testo',days}};
 }
 function openTextProgram(){
- openSheet(`<h2>Incolla la scheda come testo</h2><div class="sub">Una riga per esercizio: <b>Nome | 3x8-12 | 180 | Dorso</b>. Separa le giornate con <b># Lunedì - Pull</b>. Puoi anche usare l'importazione universale per incollare un JSON.</div>
+ openSheet(`<h2>Incolla la scheda come testo</h2><div class="sub">Una riga per esercizio: <b>Nome | 3x8-12 | 180 | Dorso</b>, eventualmente con <b>| Unilaterale</b> in quinta colonna. Separa le giornate con <b># Lunedì - Pull</b>. Puoi anche usare l'importazione universale per incollare un JSON.</div>
  <textarea id="rawWorkoutText" rows="12" style="width:100%;padding:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px" placeholder="# Lunedì - Pull&#10;Lat machine | 3x8-12 | 180 | Dorso&#10;Rematore | 3x10 | 150 | Dorso&#10;# Giovedì - Gambe&#10;Leg press | 3x10-12 | 180 | Quadricipiti"></textarea>
  <p class="warn">Il testo libero senza separatori non è interpretato automaticamente; verifica sempre l'anteprima.</p>
  <button class="big-btn primary" id="parseWorkoutText">Controlla la scheda</button><button class="big-btn" onclick="openSetupGuide(1)">Indietro</button>`);
@@ -1759,11 +1858,29 @@ function openProgramArchive(){
  });
 }
 
+function auditTrainingProgram(){
+ if(!PROGRAM.length){alert('Carica prima una scheda da analizzare.');return;}
+ const p=getProfile(),days=PROGRAM, all=days.flatMap(d=>d.ex), weekly={}, alerts=[];
+ for(const ex of all){weekly[ex.muscle]=(weekly[ex.muscle]||0)+ex.sets;const [lo,hi]=parseRepRange(ex.reps);
+  if(hi>30)alerts.push(`${ex.name}: range sopra 30 ripetizioni; verifica che sia voluto e che il carico sia adeguato.`);
+  if(hi<5 && /ipertrof/i.test(p.goal||''))alerts.push(`${ex.name}: range prevalentemente basso per una scheda focalizzata sull'ipertrofia; può essere utile anche per forza, ma verifica lo scopo.`);
+  if(ex.rest<60 && ex.sets>=3)alerts.push(`${ex.name}: recupero inferiore a 60 secondi; verifica se consente di mantenere le ripetizioni e il RIR previsti.`);
+  if(ex.unilateral===true && !/unilat|singol|alternat|one.arm|single.arm|per lato/i.test(ex.name))alerts.push(`${ex.name}: marcato unilaterale; controlla che vengano realmente eseguiti entrambi i lati.`);
+ }
+ for(const [m,v] of Object.entries(weekly))if(v>=22)alerts.push(`${m}: ${v} serie dirette settimanali. Volume elevato da contestualizzare con esperienza, recupero e lavoro indiretto.`);
+ const goals=all.filter(e=>/dorso/i.test(e.muscle)).reduce((t,e)=>t+e.sets,0);
+ const dayRows=days.map(d=>`<div class="preview-day"><b>${safe(d.title)}</b><small>${d.ex.length} esercizi · ${d.ex.reduce((sum,e)=>sum+e.sets,0)} serie dirette programmate</small></div>`).join('');
+ const volume=Object.entries(weekly).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<span class="pill">${safe(m)}: <b>${v}</b> serie</span>`).join(' ');
+ const warnings=alerts.map(t=>`<div class="preview-day">${safe(t)}</div>`).join('') || '<p class="sub">Nessuna anomalia rilevata dalle regole di base. Non equivale a una certificazione biomeccanica della scheda.</p>';
+ openSheet(`<h2>Analisi della scheda</h2><p class="sub">Valutazione orientativa basata su obiettivo (${safe(p.goal||'non indicato')}), serie dirette, range, recuperi ed esercizi dichiarati. Non sostituisce un coach che osserva l’esecuzione, né misura tecnica, RIR, sovraccarico reale o sicurezza individuale.</p><div class="preview-day"><b>Programma: ${safe(programName())}</b><small>${days.length} giornate · ${all.length} esercizi · ${all.reduce((t,e)=>t+e.sets,0)} serie dirette/settimana</small><small>Dorso: ${goals} serie dirette/settimana, senza attribuire arbitrariamente il contributo di altri esercizi.</small></div>${dayRows}<h3>Serie dirette per gruppo muscolare</h3><div class="line">${volume}</div><h3>Controlli da verificare</h3>${warnings}<p class="sub">Doppia progressione: il limite superiore del range è una soglia di lavoro scelta per il programma, non una soglia universale scientificamente obbligatoria. Aumenta solo quando tutte le serie lo raggiungono con tecnica e RIR dichiarati coerenti. I carichi disponibili e la macchina possono richiedere eccezioni.</p><p class="sub">Per una revisione davvero individuale servono video o osservazione tecnica, reale vicinanza al cedimento, disponibilità attrezzi e andamento di più settimane. Nessuna modifica automatica viene applicata.</p><button class="big-btn" id="auditClose">Chiudi</button>`);
+ $('auditClose').onclick=closeSheet;
+}
 function openProgramManager(){
   openSheet(`<h2>Gestione schede</h2><div class="sub">Programma attivo: ${safe(programName())} · ${PROGRAM.length} giornate. Ogni dispositivo conserva i propri dati.</div>
     <button class="big-btn primary" id="startGuide">Crea o importa una scheda</button>
     <button class="big-btn" id="manualProgram">✎ Modifica e riordina esercizi / giornate</button>
     <button class="big-btn" id="archiveProgram">Archivio versioni schede</button>
+    <button class="big-btn" id="auditProgram">Analizza scheda (serie, target e recuperi)</button>
     <button class="big-btn" id="textProgram">Incolla esercizi come testo</button>
     <button class="big-btn" id="imageProgram">Usa foto o PDF come riferimento</button>
     <button class="big-btn" id="importProgram">Importa JSON da file</button>
@@ -1777,11 +1894,12 @@ function openProgramManager(){
   $("startGuide").onclick=()=>openSetupGuide(1);
   $("manualProgram").onclick=()=>openManualBuilder();
   $("archiveProgram").onclick=openProgramArchive;
+  $("auditProgram").onclick=auditTrainingProgram;
   $("textProgram").onclick=openTextProgram;
   $("imageProgram").onclick=openDocumentReference;
   $("importProgram").onclick=selectProgramFile;
   $("pasteProgram").onclick=openPasteProgram;
-  $("exportProgram").onclick=()=>{if(!PROGRAM.length){alert("Prima crea o importa una scheda.");return;}downloadJson({schemaVersion:"1.0",program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir??2,restSeconds:e.rest,muscle:e.muscle,notes:e.tip,weightUnit:weightUnit(e),variants:e.variants||[],bw:!!e.bw}))}))}},"scheda-personale.json");};
+  $("exportProgram").onclick=()=>{if(!PROGRAM.length){alert("Prima crea o importa una scheda.");return;}downloadJson({schemaVersion:"1.0",program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir??2,restSeconds:e.rest,muscle:e.muscle,notes:e.tip,weightUnit:weightUnit(e),variants:e.variants||[],bw:!!e.bw,unilateral:e.unilateral===true}))}))}},"scheda-personale.json");};
   $("copyPrompt").onclick=()=>copyProfilePrompt('json');
   $("copyPromptText").onclick=()=>copyProfilePrompt('text');
   $("resetProgram").onclick=()=>{if(!confirm("Rimuovere la scheda attiva? Lo storico degli allenamenti non verrà cancellato."))return;snapshotActive("Scheda rimossa");localStorage.removeItem(ACTIVE_VERSION_KEY);PROGRAM=[];window.ACTIVE_PROGRAM_NAME="";localStorage.removeItem(PKEY);rebuildMuscles();state.dayId=null;closeSheet();renderDays();renderList();renderWelcome();};
@@ -1877,7 +1995,7 @@ async function importProgramText(txt, onSuccess){
     const dayNames=["","Lunedì","Martedì","Mercoledì","Giovedì","Venerdì","Sabato","Domenica"];
     const total=checkedDays.reduce((n,d)=>n+d.ex.length,0);
     const blocks=checkedDays.map(d=>`<div class="preview-day"><b>${safe(dayNames[d.weekday]||d.title)} · ${safe(d.title)}</b><small>${d.ex.length} esercizi · ${d.ex.reduce((n,e)=>n+e.sets,0)} serie</small><small>${d.ex.map(e=>`${safe(e.name)} (${e.sets}×${safe(e.reps)}, ${fmt(e.rest)}, ${weightUnit(e)})`).join(" · ")}</small></div>`).join("");
-    openSheet(`<h2>Anteprima della scheda</h2><div class="sub">${safe(name)} · ${checkedDays.length} giorni · ${total} esercizi. Controlla tutto prima di confermare.</div>${blocks}<p class="warn">L'importazione sostituirà la scheda attiva. Il vecchio storico non sarà cancellato, ma i nuovi esercizi avranno ID separati.</p><button class="big-btn primary" id="approveProgram">Conferma e importa</button><button class="big-btn" onclick="openSetupGuide(3)">Annulla</button>`);
+    openSheet(`<h2>Anteprima della scheda</h2><div class="sub">${safe(name)} · ${checkedDays.length} giorni · ${total} esercizi. Controlla tutto prima di confermare.</div>${blocks}<p class="warn">L'importazione sostituirà la scheda attiva. Il vecchio storico non sarà cancellato. Gli esercizi identici e non ambigui vengono ricollegati automaticamente; per gli altri puoi usare Collega storico.</p><button class="big-btn primary" id="approveProgram">Conferma e importa</button><button class="big-btn" onclick="openSetupGuide(3)">Annulla</button>`);
     $("approveProgram").onclick=()=>{try{setProgram(obj);if(typeof onSuccess==="function")onSuccess();closeSheet();renderWelcome();showToast("Scheda importata correttamente");setActiveNav("workout");}catch(err){alert("Importazione non riuscita: "+err.message);}};
   }catch(e){alert("Impossibile importare la scheda: "+e.message+"\n\nPuoi incollare un JSON o usare il formato testuale guidato.");}
 }
@@ -1889,7 +2007,7 @@ $("dateInput").value = state.date;
 selectDayForDate();
 renderWelcome();
 
-const APP_VERSION="3.2.0";
+const APP_VERSION="3.2.3";
 let updateRegistration=null, remoteVersion=null, updateAccepted=false;
 function updateBanner(){
  const n=$("updateNotice");if(n||!remoteVersion)return;
