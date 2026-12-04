@@ -273,6 +273,33 @@ body{padding-bottom:calc(155px + env(safe-area-inset-bottom))}
 .chrono-strip small{display:block;color:var(--muted);font-size:.73rem}
 .chrono-reset{display:inline-block;font-size:.73rem;color:var(--accent);text-decoration:underline;padding:7px 0}.unilateral-note{font-size:.77rem;line-height:1.5;padding:10px 12px;margin:6px 0 10px;border-radius:10px;border:1px solid rgba(245,165,36,.42);background:rgba(245,165,36,.08);overflow-wrap:anywhere}
 @media(max-width:330px){.report-grid{grid-template-columns:1fr}}
+
+/* proGYM 3.3 — Premium analytics & actionable program review */
+.premium-hero{padding:18px;border:1px solid rgba(245,165,36,.38);border-radius:16px;background:linear-gradient(145deg,#343024 0%,#1d252f 70%);margin:10px 0 16px}
+.premium-eyebrow{font-size:.68rem;letter-spacing:1.6px;text-transform:uppercase;color:#ffd18c;font-weight:800}
+.premium-hero h2{font-size:1.35rem;margin:5px 0;color:#fff}.premium-hero p{margin:4px 0;color:#bdc9d5;font-size:.81rem}
+.premium-hero .big-number{font-variant-numeric:tabular-nums;font-weight:850;font-size:1.9rem;color:#fff;line-height:1.15}
+.premium-stat{border:1px solid var(--line);border-radius:13px;background:var(--surface-2);padding:13px;min-width:0}
+.premium-stat .lbl{font-size:.72rem;color:#acb8c5;margin-bottom:5px}.premium-stat .val{font-size:1.24rem;font-weight:800;color:#fff;overflow-wrap:anywhere}
+.premium-stat .delta{font-size:.72rem;margin-top:3px}
+.premium-up{color:#52e4a4}.premium-down{color:#ff9292}.premium-warning{color:#ffc36c}.premium-flat{color:#aab6c8}
+.premium-compare{border-radius:12px;padding:12px;margin:9px 0;border:1px solid var(--line);background:#242c36}
+.premium-compare strong{display:block;font-size:.89rem}.premium-compare small{display:block;color:#aab6c8;line-height:1.55;margin-top:5px}
+.premium-compare.up{border-left:4px solid #52e4a4}.premium-compare.down{border-left:4px solid #ff9292}.premium-compare.neutral{border-left:4px solid #8897ab}
+.audit-card{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);margin:10px 0}
+.audit-card.positive{border-left:3px solid #52e4a4}.audit-card.review{border-left:3px solid #ffc36c}
+.audit-card b{display:block;font-size:.88rem}.audit-card p{font-size:.81rem;color:#c6d1de;margin:5px 0}
+.audit-choice{display:flex;align-items:flex-start;gap:10px;margin-top:9px;padding:9px;border-radius:9px;background:#1a222b;font-size:.78rem}
+.audit-choice input{width:20px;height:20px;flex-shrink:0;accent-color:var(--accent)}
+.analytics-tab{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.analytics-tab button{padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-weight:750}.analytics-tab button.on{background:var(--accent);color:#211708}
+.premium-note{font-size:.75rem;color:#aab6c8;line-height:1.55;margin:12px 0}
+.report-card{border:1px solid #394452;border-radius:13px;background:linear-gradient(155deg,#293441,#202833)}
+.report-card:has(.report-up){border-color:rgba(82,228,164,.48)}
+.report-card:has(.report-down){border-color:rgba(255,146,146,.48)}
+.report-exercise:has(.report-up){border-left:3px solid #52e4a4}
+.report-exercise:has(.report-down):not(:has(.report-up)){border-left:3px solid #ff9292}
+@media (max-width:370px){.premium-hero{padding:14px}.premium-stat{padding:10px}}
+
 </style>
 </head>
 <body>
@@ -591,7 +618,7 @@ function sessionReport(){
     return `<div class="report-exercise"><strong>${safe(e.variant)}</strong><small>Serie: ${y.sets} → ${x.sets} · Ripetizioni: ${y.reps} → ${x.reps} ${reportChange(x.reps,y.reps,"",equiv&&loads)}</small><small>Carico: ${loadInfo}</small><small>Volume-carico: ${n(y.volume)} → ${n(x.volume)} kg·rip. ${reportChange(x.volume,y.volume,"",equiv&&loads)}</small><small>${loadNote}</small></div>`;}).join("");
  }
  const m=workoutMeta()[k]||{};
- return `<h2>Riepilogo allenamento</h2><p><b>${safe(d.title)}</b> · ${safe(state.date)}</p>`+
+ return `<div class="premium-hero"><div class="premium-eyebrow">SESSIONE COMPLETATA · proGYM</div><h2>Ottimo lavoro!</h2><p>${safe(d.title)} · ${safe(state.date)}</p><div class="big-number">${safe(durationText(m))}</div><p>Tempo totale dell’allenamento</p></div>`+
  `<div class="report-grid">${reportMetric("Durata reale",safe(durationText(m)))}${reportMetric("Serie completate",`${actual.sets} / ${planned}`)}${reportMetric("Ripetizioni totali",actual.reps)}${reportMetric("Volume-carico esterno",`${n(actual.volume)} kg·rip.`)}</div>`+
  `<div class="preview-day"><b>Controllo cronometro</b><small>Ora di inizio: ${safe(clockTime(m.startedAt))}</small><small>Ora di fine: ${safe(clockTime(m.finishedAt))}</small><small>Avvio: ${m.explicit?"manuale":"automatico al primo flag"}. La durata comprende lavoro e recuperi, non è la somma delle pause. Se un orario non è stato registrato, la durata resta non disponibile.</small><small>Esercizi saltati: ${skipped}</small></div>`+
  comparison+`<p class="sub">Colori: verde = miglioramento confrontabile; rosso = diminuzione; giallo = carico maggiore ma ripetizioni inferiori; grigio = invariato o dati non omogenei. Un aumento del volume non prova maggiore ipertrofia. Il volume non include una stima del peso corporeo negli esercizi a corpo libero. Per gli esercizi unilaterali registrati con il minimo delle ripetizioni dei due lati, il volume-carico rappresenta un indice convenzionale, non il volume totale realmente sollevato da entrambi i lati.</p>`;
@@ -1423,21 +1450,101 @@ function weeklySets(dateStr){
   });
   return {start, end, totals};
 }
-$("btnWeekly").onclick = () => {
-  const {start, end, totals} = weeklySets(state.date);
-  const max = Math.max(1, ...Object.values(totals));
-  const bars = Object.keys(totals).map(m => `
-    <div class="mbar">
-      <span class="mlabel">${m}</span>
-      <div class="mtrack"><i style="width:${(totals[m]/max*100).toFixed(0)}%"></i></div>
-      <span class="mval num">${totals[m]}</span>
-    </div>`).join("");
-  const hasData = Object.values(totals).some(v => v > 0);
-  openSheet(`<h2>Serie della settimana</h2>
-    <div class="week-range">${dmy(start)} – ${dmy(end)}</div>
-    <div style="margin-top:10px">${hasData ? bars : '<div class="empty">Nessuna serie completata questa settimana.</div>'}</div>
-    <button class="big-btn" onclick="closeSheet()">Chiudi</button>`);
-};
+
+/* v3.3: statistiche aggregate su sedute realmente registrate.
+   Separiamo metriche assolute da confronti omogenei; non inventiamo un'identità
+   biomeccanica per i backup legacy che non la memorizzano. */
+function periodBoundaries(dateStr,mode="week"){
+ const [y,m,d]=dateStr.split("-").map(Number), cur=new Date(Date.UTC(y,m-1,d));
+ let start,end,prevStart,prevEnd;
+ if(mode==="month"){
+  start=new Date(Date.UTC(y,m-1,1));end=new Date(Date.UTC(y,m,0));
+  prevStart=new Date(Date.UTC(y,m-2,1));prevEnd=new Date(Date.UTC(y,m-1,0));
+ }else{
+  const off=(cur.getUTCDay()+6)%7;
+  start=new Date(cur);start.setUTCDate(cur.getUTCDate()-off);
+  end=new Date(start);end.setUTCDate(start.getUTCDate()+6);
+  prevStart=new Date(start);prevStart.setUTCDate(start.getUTCDate()-7);
+  prevEnd=new Date(start);prevEnd.setUTCDate(start.getUTCDate()-1);
+ }
+ const iso=v=>v.toISOString().slice(0,10);
+ return {start:iso(start),end:iso(end),prevStart:iso(prevStart),prevEnd:iso(prevEnd)};
+}
+function historicalExerciseNames(){
+ const names=new Map();
+ const ingest=days=>(days||[]).forEach(d=>(d.ex||d.exercises||[]).forEach(e=>{if(e.id&&e.name){
+  const id=String(e.id),name=biomechKey(e.name);
+  if(names.has(id)&&names.get(id)!==name)names.set(id,null);
+  else if(!names.has(id))names.set(id,name);
+ }}));
+ ingest(PROGRAM);
+ archiveList().forEach(a=>ingest(a.program?.program?.days||a.program?.days));
+ return names;
+}
+function recordedPeriod(from,to){
+ const names=historicalExerciseNames(),all=Store.load().sessions||{}, meta=workoutMeta();
+ const output={sessions:0,sets:0,reps:0,volume:0,exerciseMap:new Map(),muscles:{},minutes:0,timed:0};
+ for(const [k,session] of Object.entries(all)){
+  const date=k.slice(0,10);if(date<from||date>to||!/^\d{4}-\d{2}-\d{2}__/.test(k))continue;
+  let hasWork=false;
+  for(const [id,raw] of Object.entries(session||{})){
+   const x=statsFor(raw);if(!x.sets)continue;
+   hasWork=true;output.sets+=x.sets;output.reps+=x.reps;output.volume+=x.volume;
+   // Identità solo se dichiarata nella seduta o ricostruibile univocamente da archivio/versioni.
+   const inferred=names.get(id),identity=raw?.identity || (raw?.variant?biomechKey(raw.variant):inferred);
+   if(identity){
+    const group=output.exerciseMap.get(identity)||{name:raw?.variant||identity,sets:0,reps:0,volume:0,dates:new Set(),records:[]};
+    group.sets+=x.sets;group.reps+=x.reps;group.volume+=x.volume;group.dates.add(date);
+    group.records.push({date,raw,sets:x.sets,reps:x.reps,volume:x.volume});output.exerciseMap.set(identity,group);
+   }
+   const muscle=raw?.muscle || MUSCLE_OF[id];
+   if(muscle)output.muscles[muscle]=(output.muscles[muscle]||0)+x.sets;
+  }
+  if(hasWork){output.sessions++;
+   const m=meta[k];if(m?.startedAt&&m?.finishedAt&&m.finishedAt>=m.startedAt){output.minutes+=(m.finishedAt-m.startedAt)/60000;output.timed++;}
+  }
+ }
+ return output;
+}
+function periodDelta(a,b,unit="",valid=true){
+ if(!valid)return `<span class="premium-flat">Non confrontabile</span>`;
+ if(!b)return `<span class="premium-flat">Nessun dato precedente</span>`;
+ const diff=a-b,cls=diff>0?"premium-up":diff<0?"premium-down":"premium-flat";
+ return `<span class="${cls}">${diff>0?"▲ +":diff<0?"▼ ":"= "}${Math.abs(diff).toLocaleString("it-IT",{maximumFractionDigits:1})}${unit}</span>`;
+}
+function monthlyWeeklyDashboard(mode="week",dateStr=state.date){
+ const r=periodBoundaries(dateStr,mode),now=recordedPeriod(r.start,r.end),old=recordedPeriod(r.prevStart,r.prevEnd);
+ const fmtN=x=>x.toLocaleString("it-IT",{maximumFractionDigits:1});
+ const one=(label,a,b,suffix="")=>`<div class="premium-stat"><div class="lbl">${label}</div><div class="val">${fmtN(a)}${suffix}</div><div class="delta">${periodDelta(a,b,suffix)}</div></div>`;
+ const shared=[...now.exerciseMap.entries()].filter(([id])=>old.exerciseMap.has(id));
+ const items=shared.map(([id,n])=>{
+  const p=old.exerciseMap.get(id),samen=n.sets===p.sets;
+  // Il totale non basta per suggerire aumenti: carichi/serie diversi sono segnalati come non omogenei.
+  const nLoads=n.records.flatMap(z=>(Array.isArray(z.raw)?z.raw:z.raw?.sets||[]).filter(s=>s.d).map(s=>s.w));
+  const pLoads=p.records.flatMap(z=>(Array.isArray(z.raw)?z.raw:z.raw?.sets||[]).filter(s=>s.d).map(s=>s.w));
+  const sameLoads=nLoads.length===pLoads.length&&nLoads.every((v,i)=>v!==""&&pLoads[i]!==""&&Math.abs(Number(v)-Number(pLoads[i]))<.0001);
+  const comparable=samen&&sameLoads;
+  const cls=!comparable?"neutral":n.reps>p.reps?"up":n.reps<p.reps?"down":"neutral";
+  return `<div class="premium-compare ${cls}"><strong>${safe(n.name)}</strong><small>Ripetizioni: ${p.reps} → ${n.reps} · Serie: ${p.sets} → ${n.sets}</small><small>${comparable?periodDelta(n.reps,p.reps," rip."):"Confronto indicativo: carichi o serie diversi"}</small></div>`;
+ }).slice(0,12);
+ const muscle=Object.entries(now.muscles).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<span class="pill">${safe(m)}: <b>${v}</b> serie</span>`).join(" ");
+ const duration=now.timed?`${fmtN(now.minutes/now.timed)} min medi`:`Non disponibile`;
+ const label=mode==="month"?"Mensile":"Settimanale";
+ return `<div class="premium-hero"><div class="premium-eyebrow">ANDAMENTO ${label.toUpperCase()}</div><h2>${mode==="month"?"Il tuo mese in palestra":"La tua settimana in palestra"}</h2><p>${safe(dmy(r.start))} – ${safe(dmy(r.end))}</p><p>Confronto con ${safe(dmy(r.prevStart))} – ${safe(dmy(r.prevEnd))}</p></div>`+
+ `<div class="analytics-tab"><button data-period="week" class="${mode==="week"?"on":""}">Settimana</button><button data-period="month" class="${mode==="month"?"on":""}">Mese</button></div>`+
+ `<div class="report-grid">${one("Sedute",now.sessions,old.sessions)}${one("Serie completate",now.sets,old.sets)}${one("Ripetizioni registrate",now.reps,old.reps)}${one("Volume-carico kg·rip.",now.volume,old.volume)}</div>`+
+ `<div class="premium-stat"><div class="lbl">Durata media delle sedute con cronometro completo</div><div class="val">${duration}</div><div class="delta premium-flat">${now.timed} sedute con tempi completi su ${now.sessions}</div></div>`+
+ `<h3>Serie per gruppo muscolare</h3>${muscle||'<p class="empty">Non sono disponibili gruppi muscolari attendibili per i dati del periodo.</p>'}`+
+ `<h3>Esercizi presenti in entrambi i periodi</h3>${items.join("")||'<p class="empty">Nessun esercizio confrontabile tra i due periodi. Le nuove schede possono avere varianti diverse.</p>'}`+
+ `<p class="premium-note">Le metriche totali descrivono il lavoro registrato, non misurano direttamente l'ipertrofia. Le variazioni fra periodi con diverso numero di sedute non sono un confronto a parità di volume. Le analisi per esercizio escludono associazioni biomeccaniche non verificabili; carichi o serie diversi non vengono classificati automaticamente come miglioramenti. Le ripetizioni dei movimenti unilaterali rappresentano il valore minimo per lato quando impostato.</p>`+
+ `<button class="big-btn" id="closeAnalytics">Chiudi</button>`;
+}
+function openPeriodAnalytics(mode="week"){
+ openSheet(`<h2>Progressi · ${mode==="month"?"mese":"settimana"}</h2>`+monthlyWeeklyDashboard(mode));
+ document.querySelectorAll("[data-period]").forEach(b=>b.onclick=()=>openPeriodAnalytics(b.dataset.period));
+ $("closeAnalytics").onclick=closeSheet;
+}
+$("btnWeekly").onclick=()=>openPeriodAnalytics("week");
 
 $("btnSettings").onclick = () => {
   const db = Store.load();
@@ -1858,29 +1965,78 @@ function openProgramArchive(){
  });
 }
 
+
+/* v3.3 audit: regole verificabili, proposte non automatiche e revisione AI esterna. */
+let pendingAuditSuggestions=[];
+function planAudit(){
+ const p=getProfile(),go=String(p.goal||"").toLowerCase(),all=PROGRAM.flatMap(d=>d.ex),weekly={},good=[],suggestions=[];
+ all.forEach(ex=>{weekly[ex.muscle]=(weekly[ex.muscle]||0)+ex.sets;});
+ if(PROGRAM.length>=2)good.push(`${PROGRAM.length} giornate definite: la distribuzione permette di organizzare stimoli e recuperi.`);
+ if(all.every(ex=>ex.rest>=60))good.push('Nessun recupero inferiore a 60 secondi nei set allenanti.');
+ if(all.every(ex=>ex.rir>=0&&ex.rir<=4))good.push('I RIR indicati rientrano in un intervallo comunemente utilizzabile per la gestione dello sforzo, da verificare nella pratica.');
+ if(all.every(ex=>ex.sets<=5))good.push('Le serie per singolo esercizio restano moderate: la tolleranza individuale va comunque verificata.');
+ const add=(ex,field,to,reason)=>suggestions.push({id:`a${suggestions.length}`,day:PROGRAM.find(d=>d.ex.includes(ex))?.title||"",exId:ex.id,exName:ex.name,field,from:ex[field],to,reason});
+ for(const ex of all){
+  const [lo,hi]=parseRepRange(ex.reps);
+  if(hi>30)add(ex,'reps',`${Math.max(8,Math.min(lo,15))}-20`,'Il limite massimo supera 30 ripetizioni. Un range più contenuto può essere più pratico per gestire progressione e affaticamento; non è una soglia biologica.');
+  if(hi<5&&/ipertrof/i.test(go))add(ex,'reps','6-10','Range orientato a carichi molto elevati. Per ipertrofia può essere utile anche, ma un 6–10 potrebbe risultare più semplice da gestire.');
+  if(ex.rest<90&&ex.sets>=3)add(ex,'rest',150,'Recupero breve su più serie: valuta 150 secondi per preservare le prestazioni, se la durata della seduta lo consente.');
+  if(ex.sets>=7)add(ex,'sets',5,'Molte serie per un solo esercizio: valuta distribuirne una parte su altre sedute o ridurle dopo aver verificato il recupero.');
+ }
+ const volume=Object.entries(weekly).sort((a,b)=>b[1]-a[1]);
+ for(const [muscle,count] of volume)if(count>=22)good.push(`Da rivedere: ${muscle} ha ${count} serie dirette settimanali. Non applico tagli automatici: il fabbisogno dipende da esperienza, recupero e lavoro indiretto.`);
+ const duration=Number(p.durationMinutes);
+ if(duration>0&&all.some(ex=>ex.rest>=240))good.push('Alcuni recuperi sono lunghi: verifica che la durata programmata sia compatibile con il tempo disponibile.');
+ return {good,suggestions,weekly,profile:p};
+}
+function exportCurrentProgramForAI(){
+ return {schemaVersion:'1.0',program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir,restSeconds:e.rest,weightUnit:weightUnit(e),muscle:e.muscle,notes:e.tip,variants:e.variants||[],unilateral:e.unilateral===true}))}))}};
+}
+function openAIProgramReview(){
+ if(!PROGRAM.length)return;
+ const p=getProfile();
+ const request=`Agisci come preparatore atletico esperto di programmazione dell'allenamento basata sulle evidenze. Valuta la seguente scheda generata da un'AI oppure importata manualmente. Non certificare la sicurezza biomeccanica senza osservare l'esecuzione. Distingui ciò che funziona, ciò che merita revisione e le alternative facoltative. Considera obiettivo (${p.goal||'non specificato'}), esperienza (${p.experience||'non indicata'}), durata massima (${p.durationMinutes||'non indicata'} minuti), priorità (${p.goalDetails||'non indicata'}). Per ogni modifica suggerita, specifica esattamente giorno, esercizio, campo, valore attuale, valore proposto e motivazione; non cambiare esercizi o varianti solo perché i nomi si assomigliano. Non inventare infortuni né dati mancanti. Produci prima un'analisi chiara, poi una scheda JSON COMPLETA opzionale in schemaVersion 1.0, da sottoporre a mia approvazione e importare con anteprima in proGYM.\n\n`+JSON.stringify(exportCurrentProgramForAI(),null,2);
+ openSheet(`<h2>Revisione della scheda con AI</h2><p class="sub">Questa funzione prepara una richiesta per ChatGPT o un'altra AI. proGYM non invia automaticamente il programma e non applica direttamente le modifiche: controlla le raccomandazioni e reimporta soltanto il JSON che approvi.</p><textarea id="aiReviewPrompt" readonly rows="13" style="width:100%;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:.77rem"></textarea><button class="big-btn primary" id="aiCopyReview">Copia richiesta di revisione</button><button class="big-btn" id="aiReturnAudit">Torna all'analisi</button>`);
+ $("aiReviewPrompt").value=request;
+ $("aiCopyReview").onclick=async()=>{try{await navigator.clipboard.writeText(request);showToast('Richiesta copiata');}catch(_){$("aiReviewPrompt").select();document.execCommand('copy');showToast('Testo selezionato per copia');}};
+ $("aiReturnAudit").onclick=auditTrainingProgram;
+}
+function applyAuditChanges(){
+ const selected=pendingAuditSuggestions.filter(x=>$("audit-"+x.id)?.checked);
+ if(!selected.length){alert('Seleziona almeno una modifica facoltativa.');return;}
+ const lines=selected.map(x=>`${x.day} · ${x.exName}: ${x.field} ${x.from} → ${x.to}`).join('\n');
+ if(!confirm(`Applicare soltanto queste ${selected.length} modifiche?\n\n${lines}\n\nLa scheda precedente sarà archiviata; le serie già registrate NON verranno modificate.`))return;
+ const program=exportCurrentProgramForAI();program.program.manualEdit=true;
+ // preserve identifiers for unchanged exercise identities.
+ program.program.days.forEach((d,i)=>{d.id=PROGRAM[i].id;d.exercises.forEach((e,j)=>{e.id=PROGRAM[i].ex[j].id;});});
+ for(const change of selected){
+  const item=program.program.days.flatMap(d=>d.exercises).find(e=>e.id===change.exId);
+  if(!item)continue;
+  if(change.field==='rest')item.restSeconds=change.to;
+  else if(change.field==='reps'){const [min,max]=change.to.split('-').map(Number);item.reps={min,max};}
+  else if(change.field==='sets')item.sets=change.to;
+ }
+ try{setProgram(program,{reason:'Revisione guidata della scheda'});closeSheet();renderWelcome();showToast('Modifiche applicate; versione precedente archiviata');}
+ catch(e){alert('Correzione non applicata: '+e.message);}
+}
 function auditTrainingProgram(){
  if(!PROGRAM.length){alert('Carica prima una scheda da analizzare.');return;}
- const p=getProfile(),days=PROGRAM, all=days.flatMap(d=>d.ex), weekly={}, alerts=[];
- for(const ex of all){weekly[ex.muscle]=(weekly[ex.muscle]||0)+ex.sets;const [lo,hi]=parseRepRange(ex.reps);
-  if(hi>30)alerts.push(`${ex.name}: range sopra 30 ripetizioni; verifica che sia voluto e che il carico sia adeguato.`);
-  if(hi<5 && /ipertrof/i.test(p.goal||''))alerts.push(`${ex.name}: range prevalentemente basso per una scheda focalizzata sull'ipertrofia; può essere utile anche per forza, ma verifica lo scopo.`);
-  if(ex.rest<60 && ex.sets>=3)alerts.push(`${ex.name}: recupero inferiore a 60 secondi; verifica se consente di mantenere le ripetizioni e il RIR previsti.`);
-  if(ex.unilateral===true && !/unilat|singol|alternat|one.arm|single.arm|per lato/i.test(ex.name))alerts.push(`${ex.name}: marcato unilaterale; controlla che vengano realmente eseguiti entrambi i lati.`);
- }
- for(const [m,v] of Object.entries(weekly))if(v>=22)alerts.push(`${m}: ${v} serie dirette settimanali. Volume elevato da contestualizzare con esperienza, recupero e lavoro indiretto.`);
- const goals=all.filter(e=>/dorso/i.test(e.muscle)).reduce((t,e)=>t+e.sets,0);
- const dayRows=days.map(d=>`<div class="preview-day"><b>${safe(d.title)}</b><small>${d.ex.length} esercizi · ${d.ex.reduce((sum,e)=>sum+e.sets,0)} serie dirette programmate</small></div>`).join('');
- const volume=Object.entries(weekly).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<span class="pill">${safe(m)}: <b>${v}</b> serie</span>`).join(' ');
- const warnings=alerts.map(t=>`<div class="preview-day">${safe(t)}</div>`).join('') || '<p class="sub">Nessuna anomalia rilevata dalle regole di base. Non equivale a una certificazione biomeccanica della scheda.</p>';
- openSheet(`<h2>Analisi della scheda</h2><p class="sub">Valutazione orientativa basata su obiettivo (${safe(p.goal||'non indicato')}), serie dirette, range, recuperi ed esercizi dichiarati. Non sostituisce un coach che osserva l’esecuzione, né misura tecnica, RIR, sovraccarico reale o sicurezza individuale.</p><div class="preview-day"><b>Programma: ${safe(programName())}</b><small>${days.length} giornate · ${all.length} esercizi · ${all.reduce((t,e)=>t+e.sets,0)} serie dirette/settimana</small><small>Dorso: ${goals} serie dirette/settimana, senza attribuire arbitrariamente il contributo di altri esercizi.</small></div>${dayRows}<h3>Serie dirette per gruppo muscolare</h3><div class="line">${volume}</div><h3>Controlli da verificare</h3>${warnings}<p class="sub">Doppia progressione: il limite superiore del range è una soglia di lavoro scelta per il programma, non una soglia universale scientificamente obbligatoria. Aumenta solo quando tutte le serie lo raggiungono con tecnica e RIR dichiarati coerenti. I carichi disponibili e la macchina possono richiedere eccezioni.</p><p class="sub">Per una revisione davvero individuale servono video o osservazione tecnica, reale vicinanza al cedimento, disponibilità attrezzi e andamento di più settimane. Nessuna modifica automatica viene applicata.</p><button class="big-btn" id="auditClose">Chiudi</button>`);
- $('auditClose').onclick=closeSheet;
+ const a=planAudit(),all=PROGRAM.flatMap(d=>d.ex);pendingAuditSuggestions=a.suggestions;
+ const vol=Object.entries(a.weekly).sort((x,y)=>y[1]-x[1]).map(([m,c])=>`<span class="pill">${safe(m)}: <b>${c}</b> serie</span>`).join(' ');
+ const pros=a.good.filter(x=>!x.startsWith('Da rivedere:')).map(v=>`<div class="audit-card positive"><b>✓ Aspetto positivo</b><p>${safe(v)}</p></div>`).join('')||'<p class="sub">Servono maggiori dati per formulare giudizi positivi specifici.</p>';
+ const caveats=a.good.filter(x=>x.startsWith('Da rivedere:')).map(v=>`<div class="audit-card review"><b>Da contestualizzare</b><p>${safe(v.slice(12))}</p></div>`).join('');
+ const fixes=a.suggestions.map(x=>`<div class="audit-card review"><b>${safe(x.exName)} · ${safe(x.day)}</b><p>${safe(x.reason)}</p><label class="audit-choice"><input type="checkbox" id="audit-${x.id}"><span>Applica ${safe(x.field==='rest'?'recupero':x.field==='sets'?'serie':'ripetizioni')}: <b>${safe(x.from)} → ${safe(x.to)}</b></span></label></div>`).join('')||'<div class="audit-card positive"><b>Nessuna correzione automatica proposta</b><p>Le regole di base non hanno individuato parametri fuori dagli intervalli esaminati. Non significa che la scheda sia ottimale o verificata biomeccanicamente.</p></div>';
+ openSheet(`<div class="premium-hero"><div class="premium-eyebrow">PROGRAM REVIEW · proGYM</div><h2>Analisi della tua scheda</h2><p>${safe(programName())} · ${PROGRAM.length} giorni · ${all.length} esercizi</p></div><p class="premium-note">Controllo anche schede generate da ChatGPT o altre AI: dopo l'importazione tutti i programmi passano dalle stesse verifiche. Le regole non osservano la tua tecnica né dimostrano che un esercizio sia sicuro o ottimale.</p><h3>Cosa funziona</h3>${pros}<h3>Volume diretto programmato</h3><div class="line">${vol}</div><h3>Cosa valutare</h3>${caveats}${fixes}<button class="big-btn primary" id="auditApply" ${a.suggestions.length?'':'disabled'}>Applica soltanto le modifiche selezionate</button><button class="big-btn" id="auditAI">Revisione approfondita con AI esterna</button><button class="big-btn" id="auditClose">Chiudi senza modificare</button><p class="premium-note">I range sono scelte programmatorie, non verità biomeccaniche universali. La doppia progressione richiede carichi confrontabili, RIR e tecnica coerenti. La revisione AI resta da verificare: non accettare automaticamente ogni consiglio.</p>`);
+ $("auditApply").onclick=applyAuditChanges;
+ $("auditAI").onclick=openAIProgramReview;
+ $("auditClose").onclick=closeSheet;
 }
 function openProgramManager(){
   openSheet(`<h2>Gestione schede</h2><div class="sub">Programma attivo: ${safe(programName())} · ${PROGRAM.length} giornate. Ogni dispositivo conserva i propri dati.</div>
     <button class="big-btn primary" id="startGuide">Crea o importa una scheda</button>
     <button class="big-btn" id="manualProgram">✎ Modifica e riordina esercizi / giornate</button>
     <button class="big-btn" id="archiveProgram">Archivio versioni schede</button>
-    <button class="big-btn" id="auditProgram">Analizza scheda (serie, target e recuperi)</button>
+    <button class="big-btn" id="auditProgram">Analizza e migliora la scheda</button>
     <button class="big-btn" id="textProgram">Incolla esercizi come testo</button>
     <button class="big-btn" id="imageProgram">Usa foto o PDF come riferimento</button>
     <button class="big-btn" id="importProgram">Importa JSON da file</button>
@@ -2007,7 +2163,7 @@ $("dateInput").value = state.date;
 selectDayForDate();
 renderWelcome();
 
-const APP_VERSION="3.2.3";
+const APP_VERSION="3.3.0";
 let updateRegistration=null, remoteVersion=null, updateAccepted=false;
 function updateBanner(){
  const n=$("updateNotice");if(n||!remoteVersion)return;
