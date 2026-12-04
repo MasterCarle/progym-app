@@ -1677,7 +1677,7 @@ function openSetupGuide(step=1){
    <button class="big-btn" id="guideCopyText">Copia prompt per scheda testuale</button>
    <button class="big-btn" id="guideChatGPT">Apri ChatGPT</button>
    <button class="big-btn" id="guideStep3">Ho la scheda: incolla o importa</button>
-   <button class="big-btn" onclick="openSetupGuide(1)">Altre modalità</button>`);
+   <button class="big-btn" onclick="openImportHub()">Altre modalità</button>`);
   $("guideProfile").onclick=()=>openProfile(true);
   $("guideCopy").onclick=()=>{if(!p.goal){alert('Completa prima il profilo.');return;}copyProfilePrompt('json');};
   $("guideCopyText").onclick=()=>{if(!p.goal){alert('Completa prima il profilo.');return;}copyProfilePrompt('text');};
@@ -1685,7 +1685,7 @@ function openSetupGuide(step=1){
   $("guideStep3").onclick=()=>openSetupGuide(3);
   return;
  }
- openSheet(`<h2>Importa la tua scheda</h2><div class="sub">Incolla JSON, testo libero con tabelle, oppure testo generato da AI. Visualizzerai sempre un'anteprima prima della conferma.</div><button class="big-btn primary" id="guidePaste">Incolla scheda / JSON</button><button class="big-btn" id="guideFile">Scegli file JSON</button><button class="big-btn" onclick="openSetupGuide(1)">Indietro</button>`);
+ openSheet(`<h2>Importa la tua scheda</h2><div class="sub">Incolla JSON, testo libero con tabelle, oppure testo generato da AI. Visualizzerai sempre un'anteprima prima della conferma.</div><button class="big-btn primary" id="guidePaste">Incolla scheda / JSON</button><button class="big-btn" id="guideFile">Scegli file JSON</button><button class="big-btn" onclick="openImportHub()">Indietro</button>`);
  $("guidePaste").onclick=openPasteProgram;$("guideFile").onclick=selectProgramFile;
 }
 const COACH_TEXT_PROMPT = `Agisci come preparatore atletico basato sulle evidenze. Genera una scheda PERSONALIZZATA usando il profilo qui sotto. Restituisci SOLO il seguente FORMATO TESTUALE GUIDATO, senza spiegazioni extra né blocchi markdown. Inizia ogni giorno con un'intestazione # Nome del giorno e poi scrivi UNA riga per esercizio usando i quattro campi separati da |. Esempio:
@@ -1711,7 +1711,7 @@ function selectProgramFile(){
  const inp=document.createElement("input");inp.type="file";inp.accept=".json,application/json";
  inp.onchange=async()=>{try{const f=inp.files?.[0];if(!f)return;if(f.size>1024*1024)throw Error("File troppo grande (limite 1 MB).");await importProgramText(await f.text());}catch(e){alert("Importazione non riuscita: "+e.message);}};inp.click();
 }
-function openPasteProgram(){openSheet(`<h2>Importa scheda da ChatGPT o coach</h2><div class="sub">Incolla una scheda completa, anche da WhatsApp o tabelle Markdown, oppure un JSON di ChatGPT. Riconosco giornate, esercizi, note e recuperi; puoi verificare e completare i campi mancanti. L'importazione avviene solo dopo la tua conferma.</div><textarea id="programJson" rows="12" style="width:100%;padding:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px;font:12px monospace" placeholder='Incolla la scheda JSON oppure il testo guidato...'></textarea><button class="big-btn primary" id="confirmPaste">Analizza e mostra anteprima</button><button class="big-btn" onclick="openSetupGuide(3)">Indietro</button>`);$("confirmPaste").onclick=()=>importProgramText($("programJson").value);}
+function openPasteProgram(){openSheet(`<h2>Importa scheda da ChatGPT o coach</h2><div class="sub">Incolla una scheda completa, anche da WhatsApp o tabelle Markdown, oppure un JSON di ChatGPT. Riconosco giornate, esercizi, note e recuperi; puoi verificare e completare i campi mancanti. L'importazione avviene solo dopo la tua conferma.</div><textarea id="programJson" rows="12" style="width:100%;padding:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px;font:12px monospace" placeholder='Incolla la scheda JSON oppure il testo guidato...'></textarea><button class="big-btn primary" id="confirmPaste">Analizza e mostra anteprima</button><button class="big-btn" onclick="openImportHub()">Indietro</button>`);$("confirmPaste").onclick=()=>importProgramText($("programJson").value);}
 document.querySelectorAll("[data-nav]").forEach(b=>b.onclick=()=>{
  const name=b.dataset.nav;setActiveNav(name);
  if(name==="workout"){closeSheet();window.scrollTo({top:0,behavior:"smooth"});}
@@ -1896,25 +1896,133 @@ function renderManualBuilder(){
 }
 /* proGYM 3.3.4: importatore universale di schede testuali.
    Conserva le informazioni originali, segnala i campi mancanti e non inventa target. */
+
 function normalizeWorkoutLines(raw){
- return String(raw||'').replace(/\uFEFF/g,'').replace(/\r\n?/g,'\n').replace(/[\u00a0\u202f]/g,' ')
-   .replace(/[\u200b-\u200d]/g,'').split('\n').map(l=>l.trim());
+ const text=String(raw||'')
+  .replace(/\uFEFF/g,'')
+  .replace(/\r\n?/g,'\n')
+  .replace(/[\u00a0\u202f]/g,' ')
+  .replace(/[\u200b-\u200d]/g,'')
+  .replace(/[“”]/g,'"').replace(/[‘’`´]/g,"'")
+  .replace(/[×✕✖]/g,'x').replace(/[–—−]/g,'-')
+  .replace(/[•●▪■]/g,'-')
+  .replace(/[|¦]+/g,'|')
+  .replace(/(\d)\s*[°ºo]\s*settimana/ig,'Settimana $1')
+  .replace(/rec\.?\s*(?=\d)/ig,'recupero ');
+ return text.split('\n').map(cleanOCRLine);
+}
+function cleanOCRLine(line){
+ let l=String(line||'').trim();
+ if(!l)return '';
+ l=l.replace(/[_]+/g,' ')
+    .replace(/\s{2,}/g,' ')
+    .replace(/([:\s])i(?=\d)/ig,'$1')
+    .replace(/([:\s])l(?=\d)/g,'$1')
+    .replace(/(?<=\d)\s*[xX]\s*(?=\d)/g,'x')
+    .replace(/(\d)\s*["″”](?=\s|$)/g,'$1 sec')
+    .replace(/(\d)\s*[’']\s*(\d{1,2})\s*(?:sec|s|["″”])?/gi,(m,min,sec)=>`${min} min ${sec} sec`)
+    .replace(/(\d)\s*[’'](?=\s|$)/g,'$1 min')
+    .replace(/\bminuti?\b/ig,'min')
+    .replace(/\bsecondi?\b/ig,'sec')
+    .replace(/\brec\b\.?/ig,'recupero')
+    .replace(/\bserie\s*&\s*reps\b/ig,'sets reps')
+    .replace(/\bbody\s+whei?g?h?t\b/ig,'bodyweight')
+    .replace(/\bwhight\b/ig,'weight');
+ return l.trim();
 }
 function inferExerciseMuscle(name){
  const n=String(name).toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- if(/trazion|lat machine|pull.?over|pulldown|pull.?down|remator|pulley|high row|low row|dorsal/.test(n))return 'Dorso';
+ if(/trazion|lat machine|pull.?over|pulldown|pull.?down|remator|pulley|high row|low row|dorsal|t-bar|barra/.test(n))return 'Dorso';
  if(/reverse pec|alzate posterior|croci inverse/.test(n))return 'Spalle';
- if(/shoulder press|alzate lateral|military|deltoid/.test(n))return 'Spalle';
- if(/panca|chest press|croci|push.up|pec deck/.test(n))return 'Petto';
+ if(/shoulder press|alzate lateral|military|deltoid|lento avanti|elevazioni frontal/.test(n))return 'Spalle';
+ if(/panca|chest press|croci|push.?up|pec deck|dip/.test(n))return 'Petto';
  if(/hammer curl|bayesian|preacher|curl/.test(n))return 'Bicipiti';
  if(/tricip|pushdown|push.down|french press|estensioni.*cav/.test(n))return 'Tricipiti';
- if(/hack squat|leg press|leg extension|squat|affond|quadricip/.test(n))return 'Quadricipiti';
- if(/romanian|stacco rumeno|leg curl|femoral/.test(n))return 'Femorali';
- if(/glute|hip thrust|bridge/.test(n))return 'Glutei';
+ if(/hack squat|leg press|leg extension|squat|affond|quadricip|goblet/.test(n))return 'Quadricipiti';
+ if(/romanian|stacco rumeno|peso morto|leg curl|femoral/.test(n))return 'Femorali';
+ if(/glute|hip thrust|bridge|bulgarian/.test(n))return 'Glutei';
  if(/addutt|adductor/.test(n))return 'Adduttori';
- if(/calf|polpacc/.test(n))return 'Polpacci';
- if(/addome|crunch|plank|core|leg raise/.test(n))return 'Core';
+ if(/calf|polpacc|elevazione talloni/.test(n))return 'Polpacci';
+ if(/addome|crunch|plank|core|leg raise|addominal/.test(n))return 'Core';
  return recognizeMuscle(name)||'Altro';
+}
+function extractRestSeconds(text){
+ const t=String(text||'');
+ let m=t.match(/recupero\s*(\d{1,2})\s*min(?:\s*(\d{1,2})\s*sec)?/i);
+ if(m)return Number(m[1])*60+(m[2]?Number(m[2]):0);
+ m=t.match(/(\d{1,2})\s*min(?:\s*(\d{1,2})\s*sec)?/i);
+ if(m)return Number(m[1])*60+(m[2]?Number(m[2]):0);
+ m=t.match(/(\d{2,3})\s*(?:sec|s)\b/i);
+ if(m)return Number(m[1]);
+ m=t.match(/(\d{1,2})\s*[']\s*(\d{1,2})\s*(?:sec|s|["″”])?/);
+ if(m)return Number(m[1])*60+Number(m[2]);
+ m=t.match(/(\d{1,2})\s*['](?=\s|$)/);
+ if(m)return Number(m[1])*60;
+ m=t.match(/\b(\d{2,3})\b\s*(?=recupero\b)/i);
+ if(m)return Number(m[1]);
+ return null;
+}
+function lineHasExercisePattern(line){
+ const t=String(line||'');
+ return /(\d{1,2}\s*(?:x|serie)\s*(?:\d{1,3}|max|massimale))/i.test(t)||/(?:\d{1,2}\s*x\s*(?:\d{1,3}[\/-]\d{1,3}|\d{1,3}(?:-\d{1,3}){2,}|max))/i.test(t);
+}
+function parseRepPrescription(text){
+ const raw=String(text||'').trim();
+ if(!raw)return {reps:null,note:'',needsReview:true};
+ const lowered=raw.toLowerCase();
+ if(/\b(?:max|maximale|massimale|massima|massimale)\b/.test(lowered)){
+  const digits=(raw.match(/\d{1,3}/g)||[]).map(Number).filter(n=>n>0&&n<200);
+  const reps=digits.length?String(Math.min(...digits)===Math.max(...digits)?digits[0]:`${Math.min(...digits)}-${Math.max(...digits)}`):null;
+  return {reps,note:`Prescrizione originale: ${raw}.`,needsReview:!reps};
+ }
+ const seq=raw.match(/(\d{1,3})(?:\s*[-/]\s*(\d{1,3}))(?:\s*[-/]\s*(\d{1,3}))(?:\s*[-/]\s*(\d{1,3}))?/);
+ if(seq){
+  const values=seq.slice(1).filter(Boolean).map(Number).filter(n=>n>0&&n<200);
+  if(values.length>=3)return {reps:`${Math.min(...values)}-${Math.max(...values)}`,note:`Nel testo originale le ripetizioni erano indicate come sequenza: ${raw}.`,needsReview:false};
+ }
+ let m=raw.match(/(\d{1,3})\s*(?:-|\/|a)\s*(\d{1,3})/i);
+ if(m)return {reps:`${m[1]}-${m[2]}`,note:'',needsReview:false};
+ if(/\+/.test(raw)){
+  const values=(raw.match(/\d{1,3}/g)||[]).map(Number).filter(n=>n>0&&n<200);
+  if(values.length)return {reps:String(Math.min(...values)===Math.max(...values)?values[0]:`${Math.min(...values)}-${Math.max(...values)}`),note:`Prescrizione complessa dal testo originale: ${raw}.`,needsReview:false};
+ }
+ m=raw.match(/\b(\d{1,3})\b/);
+ if(m)return {reps:String(m[1]),note:'',needsReview:false};
+ return {reps:null,note:`Ripetizioni da verificare nel testo originale: ${raw}.`,needsReview:true};
+}
+function parseExerciseLine(original){
+ const line=String(original||'').trim();
+ if(!line)return null;
+ if(/^(?:esercizio|esercizi|series?|serie|ripetizioni|riposo|carico|sets?\s*&\s*reps?)\b/i.test(line) && /(ripet|riposo|carico|sets?)/i.test(line))return null;
+ let name='', prescription='', extras=[];
+ const cells=line.includes('|')?line.split('|').map(v=>v.trim()).filter(Boolean):null;
+ if(cells&&cells.length>=2){
+  name=cells[0].replace(/^\(?(?:tri ?set|triset|superset|super set|drop ?set)\)?\s*/i,'$&').replace(/^\d+\s*[.)]\s*/,'').trim();
+  prescription=cells[1];extras=cells.slice(2);
+  if(/^esercizi?$|^esercizio$/i.test(name)||/^serie\b/i.test(prescription)||/^-{2,}$/.test(name))return null;
+ }else{
+  let m=line.match(/^\s*(?:[-*]\s*)?(?:\d+\s*[.)-]\s*)?(.+?)\s*[:\-]\s*(\d{1,2}\s*(?:x\s*\d|serie\b).*)$/i);
+  if(!m)m=line.match(/^\s*(?:[-*]\s*)?(?:\d+\s*[.)-]\s*)?(.+?)\s+(\d{1,2}\s*(?:x\s*\d|serie\b).*)$/i);
+  if(!m)return null;
+  name=m[1].trim();prescription=m[2].trim();
+ }
+ name=name.replace(/\s+/g,' ').trim();
+ if(!name)return null;
+ const whole=[prescription].concat(extras).join(' ');
+ let setMatch=whole.match(/(\d{1,2})\s*(?:x|serie\b)/i);
+ if(!setMatch)return null;
+ const sets=Number(setMatch[1]);
+ if(!Number.isFinite(sets)||sets<1||sets>10)return null;
+ const after=whole.slice(setMatch.index+setMatch[0].length).replace(/^\s*(?:da|di|a)?\s*/i,'').trim();
+ const rirMatch=whole.match(/(\d)\s*RIR/i);
+ const rest=extractRestSeconds(line+' '+whole);
+ const cleanedAfter=after.replace(/recupero.*$/i,'').trim();
+ const numericTokens=(cleanedAfter.match(/\d{1,3}/g)||[]).length;
+ const repInfo=/RIR/i.test(cleanedAfter) && numericTokens<=1 ? {reps:null,note:'Serie indicate a RIR; definisci un range di ripetizioni prima di importare.',needsReview:true} : parseRepPrescription(cleanedAfter);
+ const noteParts=[];
+ if(repInfo.note)noteParts.push(repInfo.note);
+ if(/\b(?:tri ?set|triset|superset|super set|drop ?set)\b/i.test(name+' '+line))noteParts.push('Formato combinato rilevato dal testo importato: verifica l’organizzazione delle serie.');
+ return {name,sets,reps:repInfo.reps,restSeconds:rest,rir:rirMatch?Number(rirMatch[1]):2,notes:noteParts.join(' '),needsRepReview:repInfo.needsReview};
 }
 function parseFlexibleWorkoutText(raw){
  const lines=normalizeWorkoutLines(raw);if(!lines.some(Boolean))throw Error('Incolla almeno un esercizio.');
@@ -1923,15 +2031,26 @@ function parseFlexibleWorkoutText(raw){
  const baseRest=Number(getProfile().defaultRestSeconds)||180;
  const p=getProfile();
  const norm=t=>String(t||'').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const dayRx=/^(?:giorno\s+[a-g]|(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b)/i;
- const sectionRx=/^(intensit[aà]|progressione|recuperi|note generali|indicazioni generali|riscaldamento)\s*:?$/i;
+ const dayRx=/^(?:giorno\s+[a-g0-9]+|(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b|settimana\s*\d+\b|\d+\s*(?:a|o)?\s*settimana\b)/i;
+ const sectionRx=/^(intensita|progressione|recuperi|note generali|indicazioni generali|riscaldamento)\s*:?$/i;
  const dayHeading=(rawLine)=>{
   let t=rawLine.replace(/^#{1,6}\s*/,'').replace(/^\*\*(.*?)\*\*\s*$/,'$1').replace(/^\d+\s*[.)]\s*/,'').trim();
-  if(!dayRx.test(norm(t)))return null;
-  const wd=wdNames.findIndex((w,i)=>i>0&&new RegExp('^'+w+'\\b').test(norm(t)));
-  return {title:t,wd:wd>0?wd:null,rest:/\briposo\b/i.test(t),optional:/opzional|facoltativ/i.test(t)};
+  const n=norm(t);
+  if(!dayRx.test(n))return null;
+  const wd=wdNames.findIndex((w,i)=>i>0&&new RegExp('^'+w+'\\b').test(n));
+  const weekMatch=t.match(/(?:settimana\s*(\d+)|(\d+)\s*(?:a|o)?\s*settimana)/i);
+  const label=weekMatch?`Settimana ${weekMatch[1]||weekMatch[2]}`:t;
+  return {title:weekMatch?label:t,wd:wd>0?wd:null,rest:/\briposo\b/i.test(t),optional:/opzional|facoltativ/i.test(t)};
  };
  const remember=(reason,d,e,field)=>issues.push({day:d,exercise:e,field,reason});
+ const ensureCurrent=()=>{
+  if(current)return current;
+  const idx=days.length;
+  const weekday=(p.scheduleMode==='fixed'&&Array.isArray(p.trainingWeekdays)&&p.trainingWeekdays[idx])?Number(p.trainingWeekdays[idx]):(p.scheduleMode==='flexible'?null:null);
+  current={name:`Giornata ${idx+1}`,tab:weekday?['','Lun','Mar','Mer','Gio','Ven','Sab','Dom'][weekday]:'G'+String.fromCharCode(65+idx),weekday,sub:'Scheda importata da testo',note:'',exercises:[]};
+  days.push(current);lastDay=current;mode='exercise';
+  return current;
+ };
  for(let i=0;i<lines.length;i++){
   const original=lines[i];if(!original)continue;
   if(/^```/.test(original)||/^\s*\|?\s*:?-{2,}:?\s*\|/.test(original))continue;
@@ -1943,76 +2062,56 @@ function parseFlexibleWorkoutText(raw){
    days.push(current);lastDay=current;mode='exercise';continue;
   }
   if(sectionRx.test(headline)){mode='context';current=null;context.push(headline+':');continue;}
-  if(/^\s*(?:scheda settimanale|programma|settimane|mercoled[iì]\s*[-–]\s*riposo)/i.test(original) && !original.includes('|')){context.push(original);continue;}
+  if(/^\s*(?:scheda settimanale|programma|durata del periodo|riscaldamento|allenamento in casa|protocollo per la forza)/i.test(original) && !lineHasExercisePattern(original)){context.push(original);continue;}
   if(/^\s*(?:note\s*:|nota\s*:)/i.test(original)){
     const note=original.replace(/^note?\s*:\s*/i,'').trim();
     if(lastDay && mode==='exercise') lastDay.note=(lastDay.note+' '+note).trim();
     else context.push(original);
     continue;
   }
-  // Accept both | n. Exercise | 3 × 8–12 | and Exercise | 3x8-12 | 180 | Dorso.
-  const cells=original.includes('|')?original.split('|').map(v=>v.trim()).filter(v=>v!==''):null;
-  let name='',prescription='',extras=[];
-  if(cells&&cells.length>=2){
-    name=cells[0].replace(/^\*+|\*+$/g,'').replace(/^\d+\s*[.)]\s*/,'').trim();
-    prescription=cells[1];extras=cells.slice(2);
-    if(/^esercizi?$|^esercizio$/i.test(name)||/^serie\b/i.test(prescription)||/^-{2,}$/.test(name))continue;
-  }else if(current){
-    const inline=original.match(/^\s*(?:[-*]\s*)?(?:\d+\s*[.)]\s*)?(.+?)\s*[-–:]\s*(\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?)(.*)$/i);
-    if(inline){name=inline[1].trim();prescription=inline[2];extras=[inline[3]];}
-  }
-  if(name&&prescription&&current){
-    const match=prescription.match(/(\d{1,2})\s*(?:[x×]|serie?\s*(?:da)?\s*)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/i);
-    const setsOnly=prescription.match(/(\d{1,2})\s*serie\b/i);
-    const isRIRonly=/\bRIR\b/i.test(prescription) && !match;
-    if(!match&&!setsOnly){context.push('Riga '+(i+1)+' da verificare: '+original);continue;}
-    let reps=match?(match[3]?match[2]+'-'+match[3]:match[2]):null;
-    const sets=Number(match?match[1]:setsOnly[1]);
-    const restCell=extras.find(x=>/^\d{2,3}\s*(?:s|sec|secondi)?$/i.test(x));
-    const givenRest=restCell?parseInt(restCell):null;
-    const isBig=/panca|chest press|trazion|remator|lat machine|squat|leg press|romanian|stacco|high row|shoulder press/i.test(name);
-    const rest=givenRest ?? (isBig?Math.max(120,baseRest):Math.min(120,baseRest));
-    let muscle=extras.find(x=>MUSCLE_OPTIONS.some(m=>m.toLowerCase()===x.toLowerCase()));
-    muscle=muscle?MUSCLE_OPTIONS.find(m=>m.toLowerCase()===muscle.toLowerCase()):inferExerciseMuscle(name);
-    const unilateral=/\bunilateral|\bmono(?:laterale)?\b/i.test(name+' '+extras.join(' '));
-    const rirMatch=prescription.match(/(\d)\s*RIR/i);
-    const ex={name,sets,reps:reps||null,rir:rirMatch?Number(rirMatch[1]):2,restSeconds:rest,weightUnit:'kg',muscle,notes:isRIRonly?'Serie a RIR indicato; definire un range di ripetizioni prima di importare.':'',variants:[],unilateral};
+  const parsedLine=parseExerciseLine(original);
+  if(parsedLine){
+    if(!current)ensureCurrent();
+    const isBig=/panca|chest press|trazion|remator|lat machine|squat|leg press|romanian|stacco|high row|shoulder press|hack squat|peso morto/i.test(parsedLine.name);
+    const rest=parsedLine.restSeconds ?? (isBig?Math.max(120,baseRest):Math.min(120,baseRest));
+    const muscle=inferExerciseMuscle(parsedLine.name);
+    const unilateral=/\bunilateral|monolateral|mono laterale\b/i.test(parsedLine.name+' '+parsedLine.notes);
+    const ex={name:parsedLine.name,sets:parsedLine.sets,reps:parsedLine.reps||null,rir:parsedLine.rir,restSeconds:rest,weightUnit:'kg',muscle,notes:parsedLine.notes||'',variants:[],unilateral};
     current.exercises.push(ex);
-    if(!reps)remember('Ripetizioni non specificate nel testo originale',days.length-1,current.exercises.length-1,'reps');
-    // Recuperi non specificati: suggerimento coerente con le indicazioni generali.
-    // Li dichiariamo nell'anteprima senza creare decine di campi obbligatori.
+    if(!parsedLine.reps)remember('Ripetizioni non specificate o non leggibili nel testo originale',days.length-1,current.exercises.length-1,'reps');
     if(muscle==='Altro')remember('Gruppo muscolare non riconosciuto',days.length-1,current.exercises.length-1,'muscle');
     continue;
   }
-  // Keep notes, RIR and progression instructions without treating them as exercises.
-  if(current&&/^\s*(?:[-*]\s+)?(?:Nota|Note)\b/i.test(original))current.note=(current.note+' '+original.replace(/^[-*]\s*/,'')).trim();
+  if(current&&/^(?:[-*]\s+)?(?:Nota|Note)\b/i.test(original))current.note=(current.note+' '+original.replace(/^[-*]\s*/,'')).trim();
   else if(mode==='context'||!current||/^(?:[-*]\s+|\d+\.|Note?:)/.test(original))context.push(original);
   else if(lastDay)lastDay.note=(lastDay.note+' '+original).trim();
  }
  const validDays=days.filter(d=>d.exercises.length);
- if(!validDays.length)throw Error('Non ho riconosciuto esercizi. Verifica che il testo contenga giornate e serie come 3 × 8–12.');
+ if(!validDays.length)throw Error('Non ho riconosciuto esercizi. Verifica che il testo contenga serie come 3x8-12 o righe del tipo "Chest press 3x8-12".');
  if(validDays.length>7)throw Error('La scheda contiene più di 7 giornate.');
  const used=new Set();const options=Array.isArray(p.trainingWeekdays)?p.trainingWeekdays.map(Number):[];
  for(const d of validDays){
   if(p.scheduleMode==='flexible'){d.weekday=null;continue;}
   if(!d.weekday||used.has(d.weekday))d.weekday=[...options,1,2,3,4,5,6,7].find(n=>!used.has(n))||null;
+  if(d.weekday)d.tab=['','Lun','Mar','Mer','Gio','Ven','Sab','Dom'][d.weekday];
   if(d.weekday)used.add(d.weekday);
  }
  const contextText=context.join(' ').slice(0,350);
  for(const d of validDays){if(contextText)d.note=(d.note+' Indicazioni generali: '+contextText).slice(0,600);}
- const parsed={schemaVersion:'1.0',program:{name:(lines.find(x=>/scheda.*\d+\s*settimane/i.test(x))||'Scheda importata da testo').replace(/[#*]/g,'').slice(0,80),days:validDays}};
- // UI-only metadata: never persisted to the app's active program.
+ const nameLine=lines.find(x=>/scheda|programma|allenamento/i.test(x)&&!lineHasExercisePattern(x));
+ const parsed={schemaVersion:'1.0',program:{name:(nameLine||'Scheda importata da testo').replace(/[#*]/g,'').slice(0,80),days:validDays}};
  parsed.__textImportIssues=issues.filter(x=>validDays[x.day]&&validDays[x.day].exercises[x.exercise]);
  parsed.__textImport=true;
  return parsed;
 }
 function parseGuidedWorkoutText(raw){return parseFlexibleWorkoutText(raw);}
 function openTextProgram(){
- openSheet(`<h2>Incolla la scheda come testo</h2><div class="sub">Accetto testo copiato da WhatsApp, note, tabelle Markdown, elenchi numerati e formato proGYM. Puoi inserire una scheda completa di note e giorni di riposo: vedrai un'anteprima e potrai completare i dati mancanti prima di salvare.</div>
- <textarea id="rawWorkoutText" rows="12" style="width:100%;padding:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px" placeholder="LUNEDÌ – Petto + schiena&#10;| 1. Panca inclinata manubri | 3 × 6–10 |&#10;| 2. Lat machine | 3 × 10–12 |"></textarea>
- <button class="big-btn primary" id="parseWorkoutText">Analizza e mostra anteprima</button><button class="big-btn" onclick="openSetupGuide(1)">Indietro</button>`);
+ openSheet(`<h2>Importa la scheda da testo</h2><div class="sub">Accetto appunti semplici, tabelle Markdown, testo copiato da WhatsApp/Note e schede generate da AI. Esempi validi: <b>"Lunedì"</b> a capo e poi <b>"Chest press 3x8-12"</b>, oppure righe come <b>"Lat machine: 3x8 recupero 90 sec"</b>.</div>
+ <textarea id="rawWorkoutText" rows="12" style="width:100%;padding:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px" placeholder="Lunedì&#10;Chest press 3x8-12&#10;Lat machine: 3x10 recupero 90 sec&#10;&#10;Giovedì&#10;Hack squat 4x8-12"></textarea>
+ <button class="big-btn primary" id="parseWorkoutText">Analizza e mostra anteprima</button><button class="big-btn" onclick="openImportHub()">Indietro</button>`);
  $('parseWorkoutText').onclick=()=>importProgramText($('rawWorkoutText').value);
 }
+
 function loadOptionalImportLibrary(url,globalName){
  if(window[globalName])return Promise.resolve(window[globalName]);
  return new Promise((resolve,reject)=>{
@@ -2021,6 +2120,32 @@ function loadOptionalImportLibrary(url,globalName){
   script.onerror=()=>reject(Error('Connessione assente o libreria OCR/PDF bloccata. Riprova con rete attiva.'));
   document.head.appendChild(script);
  });
+}
+async function imageFileToCanvas(file,maxSide=2400){
+ const url=URL.createObjectURL(file);
+ try{
+  const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Immagine non leggibile'));i.src=url;});
+  const scale=Math.min(1,maxSide/Math.max(img.width||1,img.height||1));
+  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round((img.width||1)*scale));canvas.height=Math.max(1,Math.round((img.height||1)*scale));
+  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);return canvas;
+ }finally{URL.revokeObjectURL(url);}
+}
+function preprocessCanvasForOCR(source){
+ const canvas=document.createElement('canvas');canvas.width=source.width;canvas.height=source.height;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0);
+ const img=ctx.getImageData(0,0,canvas.width,canvas.height);const data=img.data;
+ for(let i=0;i<data.length;i+=4){
+  const lum=0.299*data[i]+0.587*data[i+1]+0.114*data[i+2];
+  const boosted=lum>175?255:lum<110?0:Math.min(255,Math.max(0,(lum-110)*1.9));
+  data[i]=data[i+1]=data[i+2]=boosted;
+ }
+ ctx.putImageData(img,0,0);return canvas;
+}
+function cleanupOCRText(text){
+ return normalizeWorkoutLines(text).filter(Boolean).join('\n')
+  .replace(/\n{3,}/g,'\n\n')
+  .replace(/\b([1-9])x\s+(?=\d)/g,'$1x')
+  .replace(/\bi(?=\d+x)/ig,'');
 }
 async function readWorkoutDocument(file,onProgress){
  if(!file)throw Error('Seleziona un file.');
@@ -2048,32 +2173,57 @@ async function readWorkoutDocument(file,onProgress){
    onProgress('PDF scannerizzato: riconoscimento del testo sulle pagine senza testo...');
    const tesseract=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
    const worker=await tesseract.createWorker('ita+eng',1,{logger:m=>{if(m.status)onProgress('OCR: '+m.status);}});
-   try{for(const page of scanned){const view=page.getViewport({scale:1.75});const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;const r=await worker.recognize(canvas);text+='\n'+r.data.text+'\n';}}
-   finally{await worker.terminate();}
+   try{
+    for(const page of scanned){
+     const view=page.getViewport({scale:2});const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
+     await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;
+     const prepped=preprocessCanvasForOCR(canvas);
+     const r=await worker.recognize(prepped);text+='\n'+r.data.text+'\n';
+    }
+   }finally{await worker.terminate();}
   }
-  return text.trim();
+  return cleanupOCRText(text.trim());
  }
  if(!file.type.startsWith('image/')&&!/\.(png|jpe?g|webp)$/i.test(file.name))throw Error('Formato non supportato: scegli immagine o PDF.');
  const tess=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
  const worker=await tess.createWorker('ita+eng',1,{logger:m=>{if(m.status)onProgress('OCR: '+m.status);}});
- try{const r=await worker.recognize(file);return r.data.text.trim();}
- finally{await worker.terminate();}
+ try{
+  const canvas=preprocessCanvasForOCR(await imageFileToCanvas(file));
+  const r=await worker.recognize(canvas);
+  return cleanupOCRText(r.data.text.trim());
+ }finally{await worker.terminate();}
+}
+function openImportHub(){
+ openSheet(`<h2>Crea o importa una scheda</h2><div class="sub">Scegli il metodo più comodo. proGYM può partire da testo libero, foto/PDF, JSON oppure da una compilazione manuale guidata.</div>
+ <div class="preview-day"><b>Formati riconosciuti</b><small>• "Lunedì" a capo e poi "Chest press 3x8-12"</small><small>• righe come "Lat machine: 3x8 recupero 90 sec"</small><small>• tabelle Markdown o risposte JSON di ChatGPT/Gemini</small><small>• foto o PDF della scheda, con controllo manuale dell’anteprima</small></div>
+ <button class="big-btn primary" id="hubText">✎ Incolla testo libero</button>
+ <button class="big-btn" id="hubImage">🖼 Importa foto o PDF</button>
+ <button class="big-btn" id="hubPaste">🤖 Incolla risposta AI / JSON</button>
+ <button class="big-btn" id="hubFile">↥ Importa file JSON</button>
+ <button class="big-btn" id="hubManual">🛠 Crea o modifica manualmente</button>
+ <button class="big-btn" id="hubBack">Indietro</button>`);
+ $('hubText').onclick=openTextProgram;
+ $('hubImage').onclick=openDocumentReference;
+ $('hubPaste').onclick=openPasteProgram;
+ $('hubFile').onclick=selectProgramFile;
+ $('hubManual').onclick=openManualBuilder;
+ $('hubBack').onclick=openProgramManager;
 }
 function openDocumentReference(){
- openSheet(`<h2>Importa da foto o PDF</h2><div class="sub">Seleziona la foto della scheda o un PDF. proGYM proverà a estrarre il testo <b>sul dispositivo</b>, poi ti permetterà di correggerlo e controllare l'anteprima prima di importare. Il riconoscimento può sbagliare: verifica esercizi, serie e ripetizioni. <b>La prima lettura richiede Internet</b> per caricare le librerie OCR/PDF; il documento non viene caricato sul nostro server.</div>
- <label class="profile-field">Foto o PDF<input id="sourceWorkoutFile" type="file" accept="image/*,.pdf,application/pdf"></label>
- <div id="sourceWorkoutPreview" class="preview-day">Nessun documento selezionato.</div>
+ openSheet(`<h2>Importa da foto o PDF</h2><div class="sub">Seleziona una foto della scheda, uno screenshot o un PDF. proGYM estrae il testo <b>sul dispositivo</b>, lo pulisce e poi ti mostra un’anteprima modificabile. Il riconoscimento può sbagliare: controlla sempre gli esercizi prima di confermare.</div>
+ <label class="profile-field">Foto o PDF<input id="sourceWorkoutFile" type="file" accept="image/*,.pdf,application/pdf" capture="environment"></label>
+ <div id="sourceWorkoutPreview" class="preview-day">Consiglio: se fotografi una scheda cartacea, cerca luce uniforme, immagine frontale e testo ben nitido.</div>
  <button class="big-btn primary" id="sourceReadDoc">Estrai il testo dal documento</button>
  <button class="big-btn" id="sourceToManual">Inserisci manualmente</button>
- <button class="big-btn" id="sourceToText">Incolla testo</button><button class="big-btn" onclick="openSetupGuide(1)">Indietro</button>`);
+ <button class="big-btn" id="sourceToText">Incolla testo</button><button class="big-btn" onclick="openImportHub()">Indietro</button>`);
  $('sourceReadDoc').onclick=async()=>{
   const file=$('sourceWorkoutFile').files?.[0];if(!file){alert('Seleziona una foto o un PDF.');return;}
   const b=$('sourceReadDoc');b.disabled=true;
   try{
    const value=await readWorkoutDocument(file,s=>{$('sourceWorkoutPreview').textContent=s;});
    if(!value)throw Error('Non è stato riconosciuto testo leggibile.');
-   openTextProgram();$('rawWorkoutText').value=value;showToast('Testo estratto: correggilo prima di importare');
-  }catch(e){$('sourceWorkoutPreview').textContent='Lettura non riuscita: '+e.message+' Puoi trascrivere manualmente.';}
+   openTextProgram();$('rawWorkoutText').value=value;showToast('Testo estratto: correggilo e verifica l’anteprima prima di importare');
+  }catch(e){$('sourceWorkoutPreview').textContent='Lettura non riuscita: '+e.message+' Puoi trascrivere manualmente o incollare il testo.';}
   finally{b.disabled=false;}
  };
  $('sourceToManual').onclick=openManualBuilder;$('sourceToText').onclick=openTextProgram;
@@ -2172,29 +2322,16 @@ function auditTrainingProgram(){
  $("auditClose").onclick=closeSheet;
 }
 function openProgramManager(){
-  openSheet(`<h2>Gestione schede</h2><div class="sub">Programma attivo: ${safe(programName())} · ${PROGRAM.length} giornate. Ogni dispositivo conserva i propri dati.</div>
-    <button class="big-btn primary" id="startGuide">Crea o importa una scheda</button>
-    <button class="big-btn" id="manualProgram">✎ Modifica e riordina esercizi / giornate</button>
-    <button class="big-btn" id="archiveProgram">Archivio versioni schede</button>
-    <button class="big-btn" id="auditProgram">Analizza e migliora la scheda</button>
-    <button class="big-btn" id="textProgram">Incolla esercizi come testo</button>
-    <button class="big-btn" id="imageProgram">Importa foto o PDF (lettura assistita)</button>
-    <button class="big-btn" id="importProgram">Importa JSON da file</button>
-    <button class="big-btn" id="pasteProgram">Incolla scheda / JSON</button>
-    <button class="big-btn" id="exportProgram">Esporta scheda JSON</button>
-    <button class="big-btn" id="copyPrompt">Copia prompt JSON per ChatGPT / Gemini</button>
-    <button class="big-btn" id="copyPromptText">Copia prompt scheda testuale</button>
-    <button class="big-btn" id="resetProgram">Rimuovi la scheda attiva</button>
-    <p class="warn">L'importazione sostituisce la scheda visualizzata, non cancella i precedenti allenamenti. Esegui comunque un backup prima di modifiche importanti. Le sostituzioni di esercizio fatte durante l'allenamento valgono solo per quella data.</p>
+  openSheet(`<h2>Gestione scheda</h2><div class="sub">Programma attivo: ${safe(programName())} · ${PROGRAM.length} giornate. Ogni dispositivo conserva i propri dati localmente.</div>
+    <div class="preview-day"><b>Importazione e creazione</b><small>Usa il percorso più semplice per il nuovo atleta: testo libero, foto/PDF, JSON o compilazione manuale.</small><div class="builder-controls" style="margin-top:10px"><button class="big-btn primary" id="startGuide">Nuova scheda / importa</button><button class="big-btn" id="manualProgram">Modifica e riordina</button></div></div>
+    <div class="preview-day"><b>Qualità della programmazione</b><small>Analizza la scheda attiva con regole di progressione, volume e controlli strutturali.</small><div class="builder-controls" style="margin-top:10px"><button class="big-btn" id="auditProgram">Analizza e migliora la scheda</button><button class="big-btn" id="archiveProgram">Archivio versioni</button></div></div>
+    <div class="preview-day"><b>Strumenti</b><small>Esporta, genera prompt per AI esterne o rimuovi la scheda attiva senza cancellare lo storico.</small><div class="builder-controls" style="margin-top:10px"><button class="big-btn" id="exportProgram">Esporta JSON</button><button class="big-btn" id="copyPrompt">Prompt JSON AI</button><button class="big-btn" id="copyPromptText">Prompt testuale AI</button><button class="big-btn" id="resetProgram">Rimuovi scheda attiva</button></div></div>
+    <p class="warn">L'importazione sostituisce solo la scheda visualizzata e archivia quella precedente. Lo storico degli allenamenti resta disponibile. Le sostituzioni di esercizio fatte durante l'allenamento valgono solo per quella seduta.</p>
     <button class="big-btn" onclick="closeSheet()">Chiudi</button>`);
-  $("startGuide").onclick=()=>openSetupGuide(1);
-  $("manualProgram").onclick=()=>openManualBuilder();
+  $("startGuide").onclick=openImportHub;
+  $("manualProgram").onclick=openManualBuilder;
   $("archiveProgram").onclick=openProgramArchive;
   $("auditProgram").onclick=auditTrainingProgram;
-  $("textProgram").onclick=openTextProgram;
-  $("imageProgram").onclick=openDocumentReference;
-  $("importProgram").onclick=selectProgramFile;
-  $("pasteProgram").onclick=openPasteProgram;
   $("exportProgram").onclick=()=>{if(!PROGRAM.length){alert("Prima crea o importa una scheda.");return;}downloadJson({schemaVersion:"1.0",program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir??2,restSeconds:e.rest,muscle:e.muscle,notes:e.tip,weightUnit:weightUnit(e),variants:e.variants||[],bw:!!e.bw,unilateral:e.unilateral===true}))}))}},"scheda-personale.json");};
   $("copyPrompt").onclick=()=>copyProfilePrompt('json');
   $("copyPromptText").onclick=()=>copyProfilePrompt('text');
@@ -2302,7 +2439,7 @@ async function importProgramText(txt, onSuccess){
    return `<div class="preview-day"><b>Da verificare: ${safe(ex.name)}</b><small>${safe(issue.reason)}</small><label>Recupero (secondi) <input data-import-edit="${key}" type="number" min="15" max="600" value="${safe(ex.restSeconds)}" style="width:100%;padding:9px"></label></div>`;
   }).join('');
   const blocks=checkedDays.map((d,i)=>`<div class="preview-day"><b>${safe(d.title)}${/opzional/i.test(d.title)?' · OPZIONALE':''}</b><small>${d.ex.length} esercizi · ${d.ex.reduce((n,e)=>n+e.sets,0)} serie</small><small>${d.ex.map((e,j)=>`${safe(e.name)} (${e.sets}×${missing.some(x=>x.day===i&&x.exercise===j)?'DA COMPLETARE':safe(e.reps)}, ${fmt(e.rest)}, ${weightUnit(e)})`).join(' · ')}</small></div>`).join('');
-  openSheet(`<h2>Anteprima della scheda</h2><div class="sub">${safe(name)} · ${checkedDays.length} giornate · ${total} esercizi. ${missing.length?'Completa i campi mancanti per continuare.':'Controlla i valori estratti prima di confermare.'}</div>${blocks}${obj.__textImport?'<p class="premium-note">Recuperi mancanti nel testo: 180 s per i principali e fino a 120 s per gli isolamenti, modificabili dall’editor prima dell’allenamento. Verifica le indicazioni originali del coach.</p>':''}${review?'<h3>Verifica i dati estratti</h3>'+review:''}<p class="warn">L'importazione sostituirà la scheda attiva e archivierà la precedente. Non elimina lo storico. Se un campo non era presente nel testo, non considerare il valore proposto come prescritto dal coach.</p><button class="big-btn primary" id="approveProgram">Conferma e importa</button><button class="big-btn" onclick="openSetupGuide(3)">Annulla</button>`);
+  openSheet(`<h2>Anteprima della scheda</h2><div class="sub">${safe(name)} · ${checkedDays.length} giornate · ${total} esercizi. ${missing.length?'Completa i campi mancanti per continuare.':'Controlla i valori estratti prima di confermare.'}</div>${blocks}${obj.__textImport?'<p class="premium-note">Recuperi mancanti nel testo: 180 s per i principali e fino a 120 s per gli isolamenti, modificabili dall’editor prima dell’allenamento. Verifica le indicazioni originali del coach.</p>':''}${review?'<h3>Verifica i dati estratti</h3>'+review:''}<p class="warn">L'importazione sostituirà la scheda attiva e archivierà la precedente. Non elimina lo storico. Se un campo non era presente nel testo, non considerare il valore proposto come prescritto dal coach.</p><button class="big-btn primary" id="approveProgram">Conferma e importa</button><button class="big-btn" onclick="openImportHub()">Annulla</button>`);
   $('approveProgram').onclick=()=>{try{
    for(const issue of issues){
     const node=document.querySelector(`[data-import-edit="${itemKey(issue.day,issue.exercise,issue.field)}"]`);
@@ -2329,7 +2466,7 @@ $("dateInput").value = state.date;
 selectDayForDate();
 renderWelcome();
 
-const APP_VERSION="3.3.4";
+const APP_VERSION="3.4.0";
 let updateRegistration=null, remoteVersion=null, updateAccepted=false;
 function updateBanner(){
  const n=$("updateNotice");if(n||!remoteVersion)return;
