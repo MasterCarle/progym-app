@@ -1,4 +1,4 @@
-const CACHE="progym-v340-20261204";
+const CACHE="progym-v341-20261208";
 const ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","./version.json"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener("message",e=>{if(e.data?.type==="SKIP_WAITING")self.skipWaiting();});

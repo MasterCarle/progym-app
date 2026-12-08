@@ -300,6 +300,13 @@ body{padding-bottom:calc(155px + env(safe-area-inset-bottom))}
 .report-exercise:has(.report-down):not(:has(.report-up)){border-left:3px solid #ff9292}
 @media (max-width:370px){.premium-hero{padding:14px}.premium-stat{padding:10px}}
 
+
+/* proGYM 3.4.1 - session timer controls */
+.chrono-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0 7px}
+.chrono-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:11px;padding:10px 6px;background:var(--surface-2);color:var(--text);font:inherit;font-weight:650;font-size:.81rem;cursor:pointer}
+.chrono-actions button:first-child{border-color:var(--accent);color:var(--accent)}
+.chrono-actions button:nth-child(2){border-color:#d39753}
+@media (max-width:350px){.chrono-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -530,37 +537,83 @@ function exerciseDoneForDate(d){
 }
 const WORKOUT_META_KEY="progym_workout_meta_v31";
 function workoutMeta(){return readJSON(WORKOUT_META_KEY,{});}
+// proGYM 3.4.1: clock state is separate from completed sets.
+// A pause is represented by pausedAt and an accumulated pausedMs total.
+// Historical records without these fields retain their original durations.
+function workoutElapsedMs(m, at=Date.now()){
+ if(!m?.startedAt)return 0;
+ const end=Number(m.finishedAt)||Number(at);
+ const pauseEnd=m.pausedAt?Math.min(end,Number(at)):null;
+ const openPause=pauseEnd?Math.max(0,pauseEnd-Number(m.pausedAt)):0;
+ const activePause=Math.max(0,Number(m.pausedMs)||0)+openPause;
+ return Math.max(0,end-Number(m.startedAt)-activePause);
+}
 function startWorkout(explicit=false){
  if(!day()||state.date!==todayISO())return;
  const m=workoutMeta(),k=sessionKey();
  if(m[k]?.startedAt)return;
- m[k]={startedAt:Date.now(),explicit,version:currentVersion(),title:day().title};writeJSON(WORKOUT_META_KEY,m);
+ m[k]={startedAt:Date.now(),explicit,version:currentVersion(),title:day().title,pausedMs:0};writeJSON(WORKOUT_META_KEY,m);
+}
+function pauseWorkoutChrono(){
+ const m=workoutMeta(),k=sessionKey(),item=m[k];
+ if(!item?.startedAt||item.finishedAt||item.pausedAt)return;
+ item.pausedAt=Date.now();writeJSON(WORKOUT_META_KEY,m);renderList();
+ showToast('Cronometro in pausa. Nessun dato di allenamento è stato modificato.');
+}
+function resumeWorkoutChrono(){
+ const m=workoutMeta(),k=sessionKey(),item=m[k];
+ if(!item?.startedAt||item.finishedAt||!item.pausedAt)return;
+ item.pausedMs=(Number(item.pausedMs)||0)+Math.max(0,Date.now()-Number(item.pausedAt));
+ delete item.pausedAt;writeJSON(WORKOUT_META_KEY,m);renderList();
+ showToast('Cronometro ripreso');
+}
+function cancelWorkoutChrono(){
+ const m=workoutMeta(),k=sessionKey(),item=m[k];
+ if(!item?.startedAt||item.finishedAt)return;
+ const recorded=day()?.ex.some(ex=>{
+  const entry=exEntry(ex);
+  return entry?.sets?.some(s=>s.d||s.w!==''&&s.w!=null||s.r!==''&&s.r!=null);
+ })||false;
+ const msg=recorded
+  ?'Annullare il cronometro della giornata? Le serie, i carichi e le ripetizioni già registrati rimarranno salvati. Al prossimo flag verde il cronometro ripartirà automaticamente.'
+  :'Avvio accidentale? Annullare il cronometro di questa giornata? Non verrà cancellato alcun dato dell’allenamento.';
+ if(!confirm(msg))return;
+ delete m[k];writeJSON(WORKOUT_META_KEY,m);renderList();
+ showToast('Cronometro annullato senza modificare lo storico');
 }
 function reopenWorkout(){const m=workoutMeta(),k=sessionKey();if(m[k]?.finishedAt){delete m[k].finishedAt;writeJSON(WORKOUT_META_KEY,m);}}
-function finishWorkout(){const m=workoutMeta(),k=sessionKey();if(!m[k])m[k]={version:currentVersion(),title:day().title};if(!m[k].finishedAt)m[k].finishedAt=Date.now();writeJSON(WORKOUT_META_KEY,m);}
-function durationText(m){
- if(!m?.startedAt||!m?.finishedAt||m.finishedAt<m.startedAt)return "Non registrata";
- const sec=Math.floor((m.finishedAt-m.startedAt)/1000);
- return `${Math.floor(sec/3600)} h ${String(Math.floor(sec%3600/60)).padStart(2,"0")} min ${String(sec%60).padStart(2,"0")} s${m.explicit?"":" (dal primo flag)"}`;
+function finishWorkout(){
+ const m=workoutMeta(),k=sessionKey(),now=Date.now();
+ if(!m[k])m[k]={version:currentVersion(),title:day().title};
+ if(!m[k].finishedAt){
+  if(m[k].pausedAt){m[k].pausedMs=(Number(m[k].pausedMs)||0)+Math.max(0,now-Number(m[k].pausedAt));delete m[k].pausedAt;}
+  m[k].finishedAt=now;
+ }
+ writeJSON(WORKOUT_META_KEY,m);
 }
-function clockTime(ts){return ts?new Date(ts).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Non registrata";}
+function durationText(m){
+ if(!m?.startedAt||!m?.finishedAt||m.finishedAt<m.startedAt)return 'Non registrata';
+ const sec=Math.floor(workoutElapsedMs(m,m.finishedAt)/1000);
+ return `${Math.floor(sec/3600)} h ${String(Math.floor(sec%3600/60)).padStart(2,'0')} min ${String(sec%60).padStart(2,'0')} s${m.explicit?'':' (dal primo flag)'}`;
+}
+function clockTime(ts){return ts?new Date(ts).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Non registrata';}
 function chronoLiveHtml(m){
  if(!m?.startedAt)return '<button class="big-btn primary" id="workoutStart">Avvia allenamento</button><div class="sub workout-start-hint">La durata partirà dal primo flag se non premi Avvia.</div>';
- const current=m.finishedAt || Date.now();
- const sec=Math.max(0,Math.floor((current-m.startedAt)/1000));
- const h=String(Math.floor(sec/3600)).padStart(2,"0"),mi=String(Math.floor(sec%3600/60)).padStart(2,"0"),se=String(sec%60).padStart(2,"0");
- return `<div class="chrono-strip"><b>Durata seduta</b><div class="num" id="workoutElapsed">${h}:${mi}:${se}</div><small>Inizio: ${clockTime(m.startedAt)} · Include esercizi e pause · ${m.explicit?"Avvio manuale":"Avvio al primo flag"}</small><button class="chrono-reset" id="chronoReset" type="button">Correggi ora di inizio</button></div>`;
+ const paused=!!m.pausedAt&&!m.finishedAt;
+ const sec=Math.floor(workoutElapsedMs(m)/1000);
+ const h=String(Math.floor(sec/3600)).padStart(2,'0'),mi=String(Math.floor(sec%3600/60)).padStart(2,'0'),se=String(sec%60).padStart(2,'0');
+ return `<div class="chrono-strip"><b>Durata seduta ${paused?'· IN PAUSA':''}</b><div class="num" id="workoutElapsed">${h}:${mi}:${se}</div><small>Inizio: ${clockTime(m.startedAt)} · Tempo attivo di allenamento${paused?' · Cronometro fermo':''} · ${m.explicit?'Avvio manuale':'Avvio al primo flag'}</small><div class="chrono-actions">${paused?'<button id="chronoResume" type="button">Riprendi</button>':'<button id="chronoPause" type="button">Pausa</button>'}<button id="chronoCancel" type="button">Annulla timer</button><button id="chronoReset" type="button">Azzera tempo</button></div><small>Pausa esclude il tempo fermo. Annulla timer non cancella le serie registrate.</small></div>`;
 }
 function resetChronoStart(){
  const k=sessionKey(),m=workoutMeta();if(!m[k])return;
- if(!confirm("Riavviare il cronometro da adesso? Lo storico delle serie non cambia. L'ora precedente sarà sostituita."))return;
- m[k]={...m[k],startedAt:Date.now(),explicit:true};delete m[k].finishedAt;writeJSON(WORKOUT_META_KEY,m);renderList();
+ if(!confirm('Azzerare il tempo e ripartire da adesso? Lo storico delle serie non cambia.'))return;
+ m[k]={...m[k],startedAt:Date.now(),pausedMs:0,explicit:true};delete m[k].pausedAt;delete m[k].finishedAt;writeJSON(WORKOUT_META_KEY,m);renderList();
 }
 function updateChronoDisplay(){
- const el=document.getElementById("workoutElapsed");if(!el)return;
+ const el=document.getElementById('workoutElapsed');if(!el)return;
  const m=workoutMeta()[sessionKey()];if(!m?.startedAt)return;
- const sec=Math.max(0,Math.floor(((m.finishedAt||Date.now())-m.startedAt)/1000));
- el.textContent=[Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(x=>String(x).padStart(2,"0")).join(":");
+ const sec=Math.floor(workoutElapsedMs(m)/1000);
+ el.textContent=[Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(x=>String(x).padStart(2,'0')).join(':');
 }
 setInterval(()=>{if(!document.hidden)updateChronoDisplay()},1000);
 function statsFor(raw){const sets=(Array.isArray(raw)?raw:raw?.sets||[]).filter(x=>x.d);const valid=sets.filter(x=>x.r!==""&&x.r!=null&&Number.isFinite(Number(x.r))&&Number(x.r)>=0);const weighted=valid.filter(x=>x.w!==""&&x.w!=null&&Number.isFinite(Number(x.w))&&Number(x.w)>=0);return {sets:sets.length,reps:valid.reduce((a,x)=>a+Number(x.r),0),volume:weighted.reduce((a,x)=>a+Number(x.r)*Number(x.w),0),weighted:weighted.length};}
@@ -620,7 +673,7 @@ function sessionReport(){
  const m=workoutMeta()[k]||{};
  return `<div class="premium-hero"><div class="premium-eyebrow">SESSIONE COMPLETATA · proGYM</div><h2>Ottimo lavoro!</h2><p>${safe(d.title)} · ${safe(state.date)}</p><div class="big-number">${safe(durationText(m))}</div><p>Tempo totale dell’allenamento</p></div>`+
  `<div class="report-grid">${reportMetric("Durata reale",safe(durationText(m)))}${reportMetric("Serie completate",`${actual.sets} / ${planned}`)}${reportMetric("Ripetizioni totali",actual.reps)}${reportMetric("Volume-carico esterno",`${n(actual.volume)} kg·rip.`)}</div>`+
- `<div class="preview-day"><b>Controllo cronometro</b><small>Ora di inizio: ${safe(clockTime(m.startedAt))}</small><small>Ora di fine: ${safe(clockTime(m.finishedAt))}</small><small>Avvio: ${m.explicit?"manuale":"automatico al primo flag"}. La durata comprende lavoro e recuperi, non è la somma delle pause. Se un orario non è stato registrato, la durata resta non disponibile.</small><small>Esercizi saltati: ${skipped}</small></div>`+
+ `<div class="preview-day"><b>Controllo cronometro</b><small>Ora di inizio: ${safe(clockTime(m.startedAt))}</small><small>Ora di fine: ${safe(clockTime(m.finishedAt))}</small><small>Avvio: ${m.explicit?"manuale":"automatico al primo flag"}. La durata comprende lavoro e recuperi, esclusi gli intervalli in cui hai messo il cronometro in pausa. Se un orario non è stato registrato, la durata resta non disponibile.</small><small>Esercizi saltati: ${skipped}</small></div>`+
  comparison+`<p class="sub">Colori: verde = miglioramento confrontabile; rosso = diminuzione; giallo = carico maggiore ma ripetizioni inferiori; grigio = invariato o dati non omogenei. Un aumento del volume non prova maggiore ipertrofia. Il volume non include una stima del peso corporeo negli esercizi a corpo libero. Per gli esercizi unilaterali registrati con il minimo delle ripetizioni dei due lati, il volume-carico rappresenta un indice convenzionale, non il volume totale realmente sollevato da entrambi i lati.</p>`;
 }
 function showSessionComplete(){finishWorkout();openSheet(`<h2>Allenamento terminato!</h2>${sessionReport()}<button class="big-btn primary" id="closeFinishedSession">Termina e torna alla scheda</button>`);$("closeFinishedSession").onclick=()=>{closeSheet();showToast("Seduta completata con successo!");};}
@@ -974,6 +1027,9 @@ function renderList(){
   $("dayNote").innerHTML+=`<div class="analytics-status">${exerciseDoneForDate(d)?'<button class="big-btn" id="workoutReport">Riepilogo seduta</button>':state.date===todayISO()?chronoLiveHtml(meta):''}</div>`;
   if($("workoutStart"))$("workoutStart").onclick=()=>{startWorkout(true);renderList();};
   if($("chronoReset"))$("chronoReset").onclick=resetChronoStart;
+  if($("chronoPause"))$("chronoPause").onclick=pauseWorkoutChrono;
+  if($("chronoResume"))$("chronoResume").onclick=resumeWorkoutChrono;
+  if($("chronoCancel"))$("chronoCancel").onclick=cancelWorkoutChrono;
   if($("workoutReport"))$("workoutReport").onclick=()=>{openSheet(sessionReport()+'<button class="big-btn" onclick="closeSheet()">Chiudi</button>');};
   $("list").innerHTML = d.ex.map(ex => {
     const entry = exEntry(ex);
@@ -1501,7 +1557,7 @@ function recordedPeriod(from,to){
    if(muscle)output.muscles[muscle]=(output.muscles[muscle]||0)+x.sets;
   }
   if(hasWork){output.sessions++;
-   const m=meta[k];if(m?.startedAt&&m?.finishedAt&&m.finishedAt>=m.startedAt){output.minutes+=(m.finishedAt-m.startedAt)/60000;output.timed++;}
+   const m=meta[k];if(m?.startedAt&&m?.finishedAt&&m.finishedAt>=m.startedAt){output.minutes+=workoutElapsedMs(m,m.finishedAt)/60000;output.timed++;}
   }
  }
  return output;
@@ -2466,7 +2522,7 @@ $("dateInput").value = state.date;
 selectDayForDate();
 renderWelcome();
 
-const APP_VERSION="3.4.0";
+const APP_VERSION="3.4.1";
 let updateRegistration=null, remoteVersion=null, updateAccepted=false;
 function updateBanner(){
  const n=$("updateNotice");if(n||!remoteVersion)return;
