@@ -1,5 +1,5 @@
-const CACHE="progym-v342-20261216";
-const ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","./version.json"];
+const CACHE="progym-v350-20261216";
+const ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","./brand.svg","./favicon.ico","./version.json"];
 // Durante la distribuzione il server può esporre i file in tempi diversi.
 // In tal caso mantieni attivo il worker precedente.
 async function installRelease(){
