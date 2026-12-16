@@ -385,16 +385,30 @@ const ACTIVE_VERSION_KEY = "progym_active_version_v30";
 const SESSION_VERSIONS_KEY = "progym_session_versions_v30";
 const HISTORY_LINKS_KEY = "progym_history_links_v303";
 const ACTIVE_CREATED_KEY = "progym_active_created_at_v303";
+const REST_OVERRIDES_KEY="palestra_rest_overrides_v22";
+const WORKOUT_META_KEY="progym_workout_meta_v31";
+const ALARM_SETTINGS_KEY="progym_alarm_settings_v25";
+const DEFAULT_ALARM={sound:true,vibration:true,notifications:false};
+const MANUAL_DRAFT_KEY="progym_manual_draft_v24";
+const backupMaps={
+ profile:PROFILE_KEY,restOverrides:REST_OVERRIDES_KEY,alarmSettings:ALARM_SETTINGS_KEY,
+ sessionVersions:SESSION_VERSIONS_KEY,historyLinks:HISTORY_LINKS_KEY,workoutMeta:WORKOUT_META_KEY
+};
+
 function historyLinks(){return readJSON(HISTORY_LINKS_KEY,{});}
-function activeCreated(){return localStorage.getItem(ACTIVE_CREATED_KEY)||"";}
+function activeCreated(){return storage.getItem(ACTIVE_CREATED_KEY)||"";}
 function formatArchiveDate(iso){if(!iso)return "Data non disponibile";const d=new Date(iso);return Number.isNaN(d.getTime())?"Data non disponibile":d.toLocaleString("it-IT",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});}
-function readJSON(key, fallback){try{return JSON.parse(localStorage.getItem(key)) ?? fallback;}catch(_){return fallback;}}
-function writeJSON(key,value){localStorage.setItem(key,JSON.stringify(value));}
+function readJSON(key,fallback){
+ const raw=storage.getItem(key);
+ if(raw===null)return fallback;
+ try{return JSON.parse(raw);}catch(_){throw storageFailure(Error("Contenuto illeggibile in "+key+". Originale conservato."));}
+}
+function writeJSON(key,value){storage.setItem(key,JSON.stringify(value));}
 function newVersionId(){return "pv_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);}
 function archiveList(){return readJSON(ARCHIVE_KEY,[]);}
-function currentVersion(){return localStorage.getItem(ACTIVE_VERSION_KEY)||"";}
+function currentVersion(){return storage.getItem(ACTIVE_VERSION_KEY)||"";}
 function snapshotActive(reason){
- const raw=localStorage.getItem(PKEY);
+ const raw=storage.getItem(PKEY);
  if(!raw)return;
  const list=archiveList(), id=currentVersion()||newVersionId();
  if(list.some(x=>x.id===id))return;
@@ -416,23 +430,147 @@ function biomechKey(name){
  let n=String(name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
  return EXERCISE_ALIASES[n]||n;
 }
-const Store = (() => {
-  let mem = null, ok = true;
-  try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); }
-  catch(e){ ok = false; }
-  return {
-    persistent: ok,
-    load(){
-      if(mem) return mem;
-      try{ mem = JSON.parse(localStorage.getItem(KEY)) || {sessions:{}}; }
-      catch(e){ mem = {sessions:{}}; }
-      if(!mem.sessions) mem.sessions = {};
-      return mem;
-    },
-    save(){ if(!ok) return; try{ localStorage.setItem(KEY, JSON.stringify(mem)); }catch(e){} }
-    ,replace(obj){ mem = obj; this.save(); }
+// Tutte le scritture passano da qui. Il registro temporaneo conserva i valori
+// precedenti finché ogni chiave della transazione è stata riletta con successo.
+const JOURNAL="progym_pending_v342";
+const dataKeys=[KEY,TKEY,PKEY,PROFILE_KEY,ARCHIVE_KEY,ACTIVE_VERSION_KEY,ACTIVE_CREATED_KEY,
+ SESSION_VERSIONS_KEY,HISTORY_LINKS_KEY,REST_OVERRIDES_KEY,WORKOUT_META_KEY,ALARM_SETTINGS_KEY,MANUAL_DRAFT_KEY];
+const isMap=x=>x!==null && typeof x==="object" && !Array.isArray(x);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function requireData(ok,section){
+ if(!ok)throw Error("Dati non validi in "+section+".");
+}
+function checkMap(x,section){
+ requireData(isMap(x),section);
+ for(const key of Object.keys(x))requireData(key && !own(Object.prototype,key),section);
+}
+function checkSessions(sessions){
+ checkMap(sessions,"sessions");
+ for(const [key,session] of Object.entries(sessions)){
+  requireData(/^\d{4}-\d{2}-\d{2}__.+$/.test(key),"data seduta");
+  checkMap(session,key);
+  for(const raw of Object.values(session)){
+   const rows=Array.isArray(raw)?raw:raw?.sets;
+   requireData(Array.isArray(rows) && rows.every(s=>isMap(s) &&
+    (s.d==null || typeof s.d==="boolean" || s.d===0 || s.d===1) &&
+    [s.r,s.w].every(v=>v==null || typeof v==="string" || typeof v==="number")),key);
+   for(const f of ["identity","variant","muscle","skipReason"])
+    requireData(raw[f]==null || typeof raw[f]==="string",key);
+  }
+ }
+}
+let blocked=false, pendingDiary=null, readyForBackup=false;
+function storageFailure(error){
+ if(!blocked){
+  blocked=true;
+  const panel=document.createElement("section");
+  panel.id="storageFailure";panel.setAttribute("role","alert");
+  panel.style.cssText="position:fixed;inset:0;z-index:2147483647;background:#161a21;color:white;overflow:auto;padding:12vh 7vw;overflow-wrap:anywhere";
+  panel.innerHTML='<h2>Salvataggi sospesi</h2><p></p><p>Non chiudere la pagina. Salva la copia di emergenza prima di liberare spazio o ricaricare. Conserva il file in privato. Include i dati leggibili e il diario in memoria.</p><button class="big-btn primary">Scarica copia di emergenza</button><button class="big-btn">Ricarica</button>';
+  panel.querySelector("p").textContent=error.message;
+  const [save,reload]=panel.querySelectorAll("button");
+  save.onclick=()=>{
+   const raw={},unavailable=[];
+   for(const key of [...dataKeys,JOURNAL]){
+    try{raw[key]=localStorage.getItem(key);}catch(_){unavailable.push(key);}
+   }
+   downloadJson({emergency:true,raw,unavailable,diary:pendingDiary},"progym-emergenza-"+Date.now()+".json");
   };
+  reload.onclick=()=>{if(confirm("Hai salvato la copia? Ricaricando perdi le modifiche rimaste solo in memoria."))location.reload();};
+  if(readyForBackup){
+   const backup=document.createElement("button");
+   backup.className="big-btn";backup.textContent="Scarica anche il backup del diario in memoria";
+   backup.onclick=()=>{
+    try{
+     const copy=buildBackup();checkBackup(copy);
+     downloadJson(copy,"progym-memoria-"+Date.now()+".json");
+    }catch(_){alert("Backup non disponibile. Scarica la copia di emergenza.");}
+   };
+   panel.appendChild(backup);
+  }
+  document.body.appendChild(panel);
+ }
+ return error;
+}
+const storage=(()=>{
+ const last=new Map();
+ let staged=null;
+ function apply(key,value){
+  if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+  if(localStorage.getItem(key)!==value)throw Error("Scrittura non verificata per "+key);
+ }
+ function recover(){
+  const raw=localStorage.getItem(JOURNAL);
+  if(raw===null)return;
+  const before=JSON.parse(raw);
+  checkMap(before,"registro di recupero");
+  const entries=Object.entries(before);
+  requireData(entries.length>0 && entries.every(([k,v])=>dataKeys.includes(k) && (v===null||typeof v==="string")),"registro di recupero");
+  // Ripristina prima i valori che liberano spazio.
+  const delta=([k,v])=>(v?.length||0)-(localStorage.getItem(k)?.length||0);
+  entries.sort((a,b)=>delta(a)-delta(b));
+  for(const [k,v] of entries)apply(k,v);
+  apply(JOURNAL,null);
+ }
+ function getItem(k){
+  if(staged?.has(k))return staged.get(k);
+  try{
+   const value=localStorage.getItem(k);
+   if(!last.has(k))last.set(k,value);
+   return value;
+  }catch(e){throw storageFailure(e);}
+ }
+ function commit(changes){
+  if(blocked)throw Error("Salvataggi sospesi");
+  let logged=false;
+  try{
+   if(localStorage.getItem(JOURNAL)!==null)throw Error("Ripristino in corso. Controlla le altre finestre di proGYM.");
+   for(const [key,value] of last)if(localStorage.getItem(key)!==value)
+    throw Error("I dati sono cambiati in un’altra finestra. Salva la copia e ricarica.");
+   const before={};
+   for(const [k,v] of changes){
+    requireData(dataKeys.includes(k),"chiave di salvataggio");
+    const old=getItem(k);
+    if(v!==old)before[k]=old;
+   }
+   const keys=Object.keys(before);
+   if(keys.length>1){apply(JOURNAL,JSON.stringify(before));logged=true;}
+   for(const key of keys)apply(key,changes.get(key));
+   if(logged)apply(JOURNAL,null);
+   for(const key of keys)last.set(key,changes.get(key));
+  }catch(error){
+   if(logged){
+    try{recover();}catch(_){throw storageFailure(Error("Ripristino interrotto. Il registro di recupero resta sul dispositivo."));}
+   }
+   throw storageFailure(error);
+  }
+ }
+ function batch(fn){
+  if(staged)return fn();
+  const changes=new Map();staged=changes;
+  try{fn();}finally{staged=null;}
+  commit(changes);
+ }
+ function setItem(k,v){
+  if(staged)staged.set(k,v);
+  else commit(new Map([[k,v]]));
+ }
+ try{recover();for(const k of dataKeys)getItem(k);}catch(e){throw storageFailure(e);}
+ return {getItem,setItem,removeItem:k=>setItem(k,null),batch};
 })();
+const Store={
+ get persistent(){return !blocked;},
+ load(){
+  if(!pendingDiary){
+   const data=readJSON(KEY,{sessions:{}});
+   try{checkSessions(data.sessions);}catch(e){throw storageFailure(e);}
+   pendingDiary=data;
+  }
+  return pendingDiary;
+ },
+ save(){writeJSON(KEY,this.load());},
+
+};
 
 /* =========================================================
    3. STATO
@@ -441,9 +579,8 @@ const todayISO = () => {const d=new Date();return `${d.getFullYear()}-${String(d
 let state = { dayId: guessDay(), date: todayISO() };
 function safe(text){ return String(text ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function safeAttr(text){ return safe(text); }
-function getProfile(){try{return JSON.parse(localStorage.getItem(PROFILE_KEY)) || {}}catch(e){return {}}}
-const REST_OVERRIDES_KEY="palestra_rest_overrides_v22";
-function getRestOverrides(){try{return JSON.parse(localStorage.getItem(REST_OVERRIDES_KEY))||{}}catch(e){return {}}}
+function getProfile(){return readJSON(PROFILE_KEY,{});}
+function getRestOverrides(){return readJSON(REST_OVERRIDES_KEY,{});}
 function effectiveRest(ex){
   const overrides=getRestOverrides();
   if(Number.isInteger(overrides[ex.id]) && overrides[ex.id]>=15 && overrides[ex.id]<=600)return overrides[ex.id];
@@ -465,24 +602,21 @@ function editExerciseRest(exId){
     <button class="big-btn primary" id="saveExerciseRest">Salva recupero</button>
     <button class="big-btn" id="resetExerciseRest">Ripristina tempo predefinito ${own?"(annulla modifica)":""}</button>
     <button class="big-btn" onclick="closeSheet()">Annulla</button>`);
-  $("saveExerciseRest").onclick=()=>{const v=Number($("restExerciseValue").value);if(!Number.isInteger(v)||v<15||v>600){alert("Inserisci un recupero tra 15 e 600 secondi.");return;}overrides[ex.id]=v;localStorage.setItem(REST_OVERRIDES_KEY,JSON.stringify(overrides));closeSheet();renderList();showToast("Recupero aggiornato");};
-  $("resetExerciseRest").onclick=()=>{delete overrides[ex.id];localStorage.setItem(REST_OVERRIDES_KEY,JSON.stringify(overrides));closeSheet();renderList();};
+  $("saveExerciseRest").onclick=()=>{const v=Number($("restExerciseValue").value);if(!Number.isInteger(v)||v<15||v>600){alert("Inserisci un recupero tra 15 e 600 secondi.");return;}overrides[ex.id]=v;storage.setItem(REST_OVERRIDES_KEY,JSON.stringify(overrides));closeSheet();renderList();showToast("Recupero aggiornato");};
+  $("resetExerciseRest").onclick=()=>{delete overrides[ex.id];storage.setItem(REST_OVERRIDES_KEY,JSON.stringify(overrides));closeSheet();renderList();};
 }
 function loadProgram(){
   try {
-    const obj = JSON.parse(localStorage.getItem(PKEY));
+    const obj = JSON.parse(storage.getItem(PKEY));
     if(obj){ PROGRAM = validateProgram(obj, false); window.ACTIVE_PROGRAM_NAME=String(obj.program?.name||"Scheda personalizzata").slice(0,80); }
-  } catch(err){ console.warn("Programma personalizzato ignorato:", err); }
+  } catch(err){throw storageFailure(err);}
   rebuildMuscles();
-  if(PROGRAM.length && !currentVersion())localStorage.setItem(ACTIVE_VERSION_KEY,newVersionId());
+  if(PROGRAM.length && !currentVersion())storage.setItem(ACTIVE_VERSION_KEY,newVersionId());
 }
-function saveProgram(){localStorage.setItem(PKEY,JSON.stringify({schemaVersion:"1.0",program:{name:programName(),days:PROGRAM}}));}
 function programName(){return window.ACTIVE_PROGRAM_NAME || "Nessuna scheda caricata";}
 function setProgram(obj, options={}){
   const clean = validateProgram(obj, true);
   const name = String((obj.program && obj.program.name)||obj.name||"Scheda personalizzata").slice(0,80);
-  // Salva un punto di ripristino PRIMA di sostituire la scheda attiva.
-  snapshotActive(options.reason||"Scheda precedente");
   // Identificativi diversi per ogni importazione: nessuna attribuzione erronea dello storico.
   const sessions=Object.values(Store.load().sessions||{});
   const historicalIds=new Set(sessions.flatMap(s=>Object.keys(s||{})));
@@ -509,11 +643,15 @@ function setProgram(obj, options={}){
   }
   // v3.2.2: conserva il rapporto con la versione precedente in fase di importazione.
   // Non riutilizza arbitrariamente ID e non effettua associazioni per somiglianza.
-  linkImportedExercises(clean, PROGRAM);
-  PROGRAM=clean; window.ACTIVE_PROGRAM_NAME=name;
-  localStorage.setItem(ACTIVE_VERSION_KEY,newVersionId());
-  localStorage.setItem(ACTIVE_CREATED_KEY,new Date().toISOString());
-  saveProgram(); rebuildMuscles(); state.dayId=PROGRAM[0].id; renderDays(); renderList();
+  storage.batch(()=>{
+    snapshotActive(options.reason||"Scheda precedente");
+    linkImportedExercises(clean,PROGRAM);
+    storage.setItem(ACTIVE_VERSION_KEY,newVersionId());
+    storage.setItem(ACTIVE_CREATED_KEY,new Date().toISOString());
+    writeJSON(PKEY,{schemaVersion:"1.0",program:{name,days:clean}});
+  });
+  PROGRAM=clean;window.ACTIVE_PROGRAM_NAME=name;
+  rebuildMuscles(); state.dayId=PROGRAM[0].id; renderDays(); renderList();
 }
 /* v2.7: kg come unità interna; lb solo in visualizzazione e inserimento. */
 const KG_PER_LB = 0.45359237;
@@ -535,7 +673,6 @@ function exerciseDoneForDate(d){
   if(!d||!d.ex?.length)return false;
   return d.ex.every(ex=>{const entry=exEntry(ex);return entry && (entry.skipped===true || (entry.sets.length && entry.sets.every(x=>x.d)));});
 }
-const WORKOUT_META_KEY="progym_workout_meta_v31";
 function workoutMeta(){return readJSON(WORKOUT_META_KEY,{});}
 // proGYM 3.4.1: clock state is separate from completed sets.
 // A pause is represented by pausedAt and an accumulated pausedMs total.
@@ -645,7 +782,8 @@ function sessionReport(){
  const performed=entries.filter(e=>statsFor(e.raw).sets>0);
  const candidates=new Map();
  performed.forEach(e=>historyRecords(e.ex,e.variant).forEach(r=>{if(!statsFor(r.raw).sets)return;const group=candidates.get(r.k)||new Map();if(!group.has(e.ex.id))group.set(e.ex.id,r);candidates.set(r.k,group);}));
- const eligible=[...candidates.entries()].filter(([key,g])=>key!==k&&(key.endsWith("__"+d.id)||(g.size>=2&&g.size>performed.length/2))).sort((a,b)=>b[0].localeCompare(a[0]));
+ const times=workoutMeta();
+ const eligible=[...candidates.entries()].filter(([key,g])=>key!==k&&(key.endsWith("__"+d.id)||(g.size>=2&&g.size>performed.length/2))).sort((a,b)=>compareSessions(b[0],a[0],times));
  const previous=eligible[0];
  const n=v=>v.toLocaleString("it-IT",{maximumFractionDigits:1});
  let comparison="<p class='sub'>Nessuna seduta precedente sufficientemente confrontabile: i nuovi esercizi iniziano uno storico indipendente.</p>";
@@ -716,9 +854,23 @@ function validateProgram(obj, rejectEmpty){
     return {weekday:wd,id:/^[a-zA-Z0-9_-]{1,90}$/.test(String(d.id||""))?String(d.id):`day${i}`, tab:String(d.tab||d.name||`G${i+1}`).slice(0,12),tabSub:String(d.tabSub||"Scheda").slice(0,20),title:String(d.title||d.name||`Giorno ${i+1}`).slice(0,85),sub:String(d.sub||"Scheda importata").slice(0,100),note:String(d.note||"").slice(0,600),ex};
   });
   if(count>130) throw Error("Troppi esercizi nella scheda.");
+  for(const ids of [result.map(d=>d.id),result.flatMap(d=>d.ex.map(e=>e.id))]){
+   if(ids.some(id=>own(Object.prototype,id)) || (rejectEmpty && new Set(ids).size!==ids.length))
+    throw Error("Identificativi duplicati o riservati nella scheda.");
+  }
   return result;
 }
+const APP_VERSION="3.4.2";
+try{
+ checkBackup(buildBackup(),true);
+ const timer=readJSON(TKEY,null);
+ if(storage.getItem(TKEY)!==null)requireData(isMap(timer),"timer");
+ for(const k of [...Object.values(backupMaps),PKEY,MANUAL_DRAFT_KEY]){
+  if(storage.getItem(k)!==null)requireData(isMap(readJSON(k,null)),k);
+ }
+}catch(e){throw storageFailure(e);}
 loadProgram();
+readyForBackup=true;
 if(PROGRAM.length && !PROGRAM.some(d=>d.id===state.dayId)) state.dayId=PROGRAM[0].id;
 function guessDay(){ const map = {1:"lun",2:"mar",4:"gio",5:"ven"}; return map[new Date().getDay()] || "lun"; }
 const day = () => PROGRAM.find(d => d.id === state.dayId);
@@ -736,8 +888,8 @@ function selectDayForDate(){
 }
 function nextFlexibleWorkout(){
   if(!PROGRAM.length)return null;
-  const keys=Object.keys(Store.load().sessions||{}).sort().reverse();
-  const last=keys.find(k=>k.split("__")[0]<=state.date && Object.values(Store.load().sessions[k]||{}).some(e=>e?.sets?.some(s=>s.d)));
+  const meta=workoutMeta(),keys=Object.keys(Store.load().sessions||{}).sort((a,b)=>compareSessions(b,a,meta));
+  const last=keys.find(k=>k.split("__")[0]<=state.date && Object.values(Store.load().sessions[k]||{}).some(e=>(Array.isArray(e)?e:e?.sets)?.some(s=>s.d)));
   if(!last)return PROGRAM[0];
   const lastDay=last.split("__").slice(1).join("__");
   const idx=PROGRAM.findIndex(d=>d.id===lastDay);
@@ -863,18 +1015,23 @@ function automaticHistorySource(ex,variant){
  const options=historicalCandidates(ex).filter(c=>biomechKey(c.variant)===biomechKey(variant));
  return options.length===1 ? {sourceId:options[0].id,sourceVariant:options[0].variant,targetVariant:variant,automatic:true}:null;
 }
-function isCompletedHistoricalSession(key,data){
- const meta=workoutMeta()[key];
+function compareSessions(a,b,meta){
+ return a.slice(0,10).localeCompare(b.slice(0,10)) ||
+  (Number(meta[a]?.finishedAt||0)-Number(meta[b]?.finishedAt||0)) || a.localeCompare(b);
+}
+function isCompletedHistoricalSession(key,data,meta){
  if(meta?.finishedAt)return true;
+ if(meta?.startedAt)return false;
+ const planned=PROGRAM.find(d=>sessionKey(key.slice(0,10),d.id)===key);
+ if(planned && planned.ex.some(e=>!data[e.id]))return false;
  const entries=Object.values(data||{}).filter(x=>x!=null);
  return entries.length>0 && entries.every(x=>{
   const e=Array.isArray(x)?{sets:x}:x;
   return e.skipped===true || completedHistoricalEntry(e);
  });
 }
-// Questa funzione e' l'UNICA fonte di verità per ultimo allenamento, coach,
-// grafici, progressi e statistiche. Le date provengono dalle chiavi delle sedute,
-// non da linkedAt, importazioni o timestamp di modifica della scheda.
+// Prestazioni per coach, storico e grafico. I totali del lavoro svolto
+// includono anche le serie effettuate prima di uno skip.
 function historyRecords(ex,variant,options={}){
  const db=Store.load(), sources=linkedHistorySources(ex,variant),result=[];
  const currentKey=sessionKey(), nowDate=state.date, meta=workoutMeta();
@@ -882,7 +1039,7 @@ function historyRecords(ex,variant,options={}){
   const date=k.split("__")[0];
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>nowDate)return;
   const sameKey=k===currentKey;
-  const completedSession=isCompletedHistoricalSession(k,sess);
+  const completedSession=isCompletedHistoricalSession(k,sess,meta[k]);
   for(const [id,expectedVariant] of sources){
    if(!Object.prototype.hasOwnProperty.call(sess,id))continue;
    const raw=normalizeRaw(ex,sess[id]);
@@ -891,12 +1048,9 @@ function historyRecords(ex,variant,options={}){
    if(actual!==expectedVariant || (raw.identity && raw.identity!==expectedVariant))continue;
    if(!raw.sets.some(x=>x?.d===true && x.r!=="" && x.r!=null))continue;
    if(!options.includeCurrent){
-    // La registrazione ancora in lavorazione non può suggerire se stessa.
-    // IMPORTANTE: un vecchio ID completato sotto la stessa chiave di oggi
-    // (es. modifica scheda dopo la seduta) deve invece essere consultabile.
-    if(sameKey && id===ex.id && !(completedSession && completedHistoricalEntry(raw)))continue;
-    if(sameKey && !completedHistoricalEntry(raw))continue;
-    if(!completedSession && !completedHistoricalEntry(raw))continue;
+    if(!completedHistoricalEntry(raw))continue;
+    if(sameKey && id===ex.id && (!completedSession||options.excludeSelf))continue;
+    if(!completedSession && !sameKey && (meta[k]?.startedAt || date===todayISO()))continue;
    }
    result.push({k,raw,sourceId:id,completedAt:Number(meta[k]?.finishedAt)||0});
   }
@@ -909,10 +1063,7 @@ function historyRecords(ex,variant,options={}){
   const score=x=>x.raw.sets.filter(s=>s.d===true&&s.r!=="").length;
   if(!old||score(r)>score(old)||(score(r)===score(old)&&r.sourceId===ex.id))unique.set(r.k,r);
  }
- return [...unique.values()].sort((a,b)=>{
-  const da=a.k.slice(0,10),db=b.k.slice(0,10);
-  return da.localeCompare(db) || a.completedAt-b.completedAt || a.k.localeCompare(b.k);
- });
+ return [...unique.values()].sort((a,b)=>compareSessions(a.k,b.k,meta));
 }
 function lastPerformance(ex,variant){
  const rows=historyRecords(ex,variant);
@@ -922,7 +1073,7 @@ function lastPerformance(ex,variant){
 }
 function bestWeightBefore(ex,variant){
  let best=null;
- historyRecords(ex,variant).forEach(({raw})=>raw.sets.forEach(set=>{
+ historyRecords(ex,variant,{excludeSelf:true}).forEach(({raw})=>raw.sets.forEach(set=>{
   const w=parseFloat(set.w);
   if(set.d && Number.isFinite(w) && (best===null||w>best))best=w;
  }));
@@ -1102,7 +1253,7 @@ function updateProgress(){
   day().ex.forEach(ex => {
     const entry = exEntry(ex);
     const rows = entry ? entry.sets : Array.from({length:ex.sets},()=>({d:false}));
-    if(entry?.skipped===true)return;
+    if(entry?.skipped===true){const completed=rows.filter(r=>r.d).length;done+=completed;tot+=completed;return;}
     tot += rows.length;
     done += rows.filter(r => r.d).length;
   });
@@ -1208,7 +1359,7 @@ function toggleSet(row){
     }
     startTimer(effectiveRest(ex), ex.name);
   }
-  Store.save();
+  else Store.save();
   renderList();
 }
 
@@ -1217,7 +1368,12 @@ function changeSets(exId, delta){
   const entry = exEntry(ex, true);
   const rows = entry.sets;
   if(delta > 0 && rows.length < 10){rows.push({w:"",r:"",d:false});reopenWorkout();}
-  if(delta < 0 && rows.length > 1) rows.pop();
+  if(delta < 0 && rows.length > 1){
+    const last=rows[rows.length-1];
+    if((last.d || [last.w,last.r].some(v=>v!=null&&v!=="")) &&
+       !confirm("L’ultima serie contiene dati. Rimuoverla definitivamente?"))return;
+    rows.pop();
+  }
   Store.save();
   renderList();
 }
@@ -1236,13 +1392,11 @@ function showToast(msg){
 }
 
 /* ---------- Timer recupero v2.5: timestamp + conferma esplicita ---------- */
-const ALARM_SETTINGS_KEY="progym_alarm_settings_v25";
-const DEFAULT_ALARM={sound:true,vibration:true,notifications:false};
-function getAlarmSettings(){try{return {...DEFAULT_ALARM,...JSON.parse(localStorage.getItem(ALARM_SETTINGS_KEY)||"{}")} }catch(_){return {...DEFAULT_ALARM}}}
+function getAlarmSettings(){return {...DEFAULT_ALARM,...readJSON(ALARM_SETTINGS_KEY,{})};}
 let t={endTime:null,total:0,label:"",id:null,expired:false,alertId:null,notified:false};
 const TIMER_NOTIFICATION_TAG="progym-rest";
 function persistTimer(){
- try{if(t.endTime||t.expired)localStorage.setItem(TKEY,JSON.stringify({endTime:t.endTime,total:t.total,label:t.label,expired:t.expired}));else localStorage.removeItem(TKEY);}catch(_){}
+ if(t.endTime||t.expired)storage.setItem(TKEY,JSON.stringify({endTime:t.endTime,total:t.total,label:t.label,expired:t.expired}));else storage.removeItem(TKEY);
 }
 function supportsScheduledNotifications(){return typeof window.TimestampTrigger!=="undefined" && "serviceWorker" in navigator;}
 async function getTimerRegistration(){
@@ -1316,17 +1470,17 @@ document.addEventListener("visibilitychange",()=>{
  }
 });
 (function resumeTimer(){
- try{const raw=localStorage.getItem(TKEY);if(!raw)return;const saved=JSON.parse(raw);
+ try{const raw=storage.getItem(TKEY);if(!raw)return;const saved=JSON.parse(raw);
   t.label=saved.label||"Recupero";t.total=saved.total||180;
   if(saved.expired || (saved.endTime && saved.endTime<=Date.now())){endTimer();return;}
   if(saved.endTime){t.endTime=saved.endTime;$("timerLbl").textContent="Recupero · "+t.label;$("timer").classList.add("on");tick();t.id=setInterval(tick,350);}
- }catch(_){}
+ }catch(e){throw storageFailure(e);}
 })();
 async function enableRestNotifications(){
  if(!("Notification" in window)){alert("Le notifiche non sono disponibili su questo browser.");return;}
  try{
   const result=await Notification.requestPermission();
-  const cfg=getAlarmSettings();cfg.notifications=(result==="granted");localStorage.setItem(ALARM_SETTINGS_KEY,JSON.stringify(cfg));
+  const cfg=getAlarmSettings();cfg.notifications=(result==="granted");storage.setItem(ALARM_SETTINGS_KEY,JSON.stringify(cfg));
   alert(result==="granted"?"Notifiche abilitate. L'avviso sullo schermo bloccato dipende dal supporto del browser: "+(supportsScheduledNotifications()?"è disponibile la pianificazione sperimentale.":"questa versione del browser NON supporta la pianificazione a schermo spento."):"Autorizzazione notifiche non concessa.");
  }catch(err){alert("Impossibile abilitare le notifiche: "+err.message);}
 }
@@ -1341,7 +1495,7 @@ function openAlarmSettings(){
   <button class="big-btn primary" id="alarmSave">Salva preferenze</button>`);
  $("alarmEnableNotifications").onclick=enableRestNotifications;
  $("alarmTestSound").onclick=()=>{beep();if(navigator.vibrate)navigator.vibrate([250,150,250]);};
- $("alarmSave").onclick=()=>{const updated={...getAlarmSettings(),sound:$("alarmSound").checked,vibration:$("alarmVibration").checked};localStorage.setItem(ALARM_SETTINGS_KEY,JSON.stringify(updated));closeSheet();showToast("Avvisi salvati");};
+ $("alarmSave").onclick=()=>{const updated={...getAlarmSettings(),sound:$("alarmSound").checked,vibration:$("alarmVibration").checked};storage.setItem(ALARM_SETTINGS_KEY,JSON.stringify(updated));closeSheet();showToast("Avvisi salvati");};
 }
 
 let actx = null;
@@ -1403,29 +1557,28 @@ function openHistory(exId){
   const refVariant=todayEntry?todayEntry.variant:ex.name;
   const entries=historyRecords(ex,refVariant);
 
+  const records=new Set();
+  let best=-Infinity;
   const chartPoints = entries.map(x => {
-    const weights = x.raw.sets.map(s => parseFloat(s.w)).filter(n => !isNaN(n));
-    return weights.length ? {date:x.k.split("__")[0], value: Math.max(...weights)*(weightUnit(ex)==="lb" ? 1/KG_PER_LB : 1)} : null;
+    const weights = x.raw.sets.filter(s=>s.d).map(s => parseFloat(s.w)).filter(n => !isNaN(n));
+    if(!weights.length)return null;
+    const top=Math.max(...weights);
+    if(top>best){records.add(x.k);best=top;}
+    return {date:x.k.split("__")[0],value:top*(weightUnit(ex)==="lb" ? 1/KG_PER_LB : 1)};
   }).filter(Boolean);
 
   const rows = entries.slice().reverse().slice(0,12).map(x => {
-    const sets = x.raw.sets.filter(s => s.w || s.r);
-    const weights = sets.map(s=>parseFloat(s.w)).filter(n=>!isNaN(n));
-    const topW = weights.length ? Math.max(...weights)*(weightUnit(ex)==="lb" ? 1/KG_PER_LB : 1) : null;
+    const sets = x.raw.sets.filter(s => s.d && (s.w || s.r));
     const date = x.k.split("__")[0];
-    let isPR = false;
-    if(topW !== null){
-      const bestSoFar = Math.max(...chartPoints.filter(p=>p.date<=date).map(p=>p.value), -Infinity);
-      isPR = topW === bestSoFar && chartPoints.find(p=>p.value===topW)?.date === date;
-    }
+    const isPR=records.has(x.k);
     const setsTxt = sets.map(s => `${s.w!==""?weightText(s.w,ex):"–"} × ${s.r||"–"}`).join("  ·  ");
-    const vol = x.raw.sets.reduce((a,s)=> a + (parseFloat(s.w)||0)*(parseFloat(s.r)||0), 0);
+    const vol = statsFor(x.raw).volume;
     const variantTag = x.raw.variant !== ex.name ? `<span class="pr-tag" style="color:var(--muted)">· ${safe(x.raw.variant)}</span>` : "";
     return `<div class="hist"><b>${date.split("-").reverse().join("/")}</b>${isPR?'<span class="pr-tag">🏆 PR</span>':''}${variantTag}
             <p>${safe(setsTxt)}${vol?`  <span style="color:var(--muted)">· volume ${Math.round(vol)} kg</span>`:""}</p></div>`;
   }).join("");
 
-  openSheet(`<h2>${safe(ex.name)}</h2><div class="sub">Ultimi allenamenti registrati${refVariant!==ex.name?` · grafico su "${refVariant}"`:""}</div>
+  openSheet(`<h2>${safe(ex.name)}</h2><div class="sub">Ultimi allenamenti registrati${refVariant!==ex.name?` · grafico su "${safe(refVariant)}"`:""}</div>
     ${buildChart(chartPoints,weightUnit(ex))}
     ${rows || '<div class="empty">Nessun dato ancora. Compila i campi e spunta le serie: da qui in poi vedrai i progressi.</div>'}
     <button class="big-btn" id="historyLinkAction">Collega storico precedente</button><button class="big-btn" onclick="closeSheet()">Chiudi</button>`);
@@ -1501,7 +1654,7 @@ function weeklySets(dateStr){
       if(!(muscle in totals)) totals[muscle]=0;
       const raw = s[exId];
       const setsArr = Array.isArray(raw) ? raw : (raw && raw.sets) || [];
-      totals[muscle] += raw?.skipped ? 0 : setsArr.filter(x => x.d).length;
+      totals[muscle] += setsArr.filter(x => x.d).length;
     });
   });
   return {start, end, totals};
@@ -1650,51 +1803,197 @@ function exportMarkdown(){
   a.click();
 }
 
+function buildBackup(){
+ const backup={backupVersion:1,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),
+  sessions:Store.load().sessions,activeProgram:readJSON(PKEY,null),programArchive:archiveList(),
+  activeVersion:currentVersion(),activeCreatedAt:activeCreated(),manualDraft:readJSON(MANUAL_DRAFT_KEY,null)};
+ for(const [field,key] of Object.entries(backupMaps))backup[field]=readJSON(key,{});
+ backup.alarmSettings=getAlarmSettings();
+ return backup;
+}
 function exportData(){
-  const blob = new Blob([JSON.stringify({sessions:Store.load().sessions,profile:getProfile(),restOverrides:getRestOverrides(),alarmSettings:getAlarmSettings(),activeProgram:localStorage.getItem(PKEY)?JSON.parse(localStorage.getItem(PKEY)):null,programArchive:archiveList(),activeVersion:currentVersion(),sessionVersions:readJSON(SESSION_VERSIONS_KEY,{}),historyLinks:historyLinks(),activeCreatedAt:activeCreated(),workoutMeta:workoutMeta()})], {type:"application/json"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "palestra-backup-" + todayISO() + ".json";
-  a.click();
+ if(blocked)return false;
+ downloadJson(buildBackup(),"palestra-backup-"+todayISO()+".json");
+ return true;
+}
+function checkBackup(obj,local=false){
+ requireData(isMap(obj) && (obj.backupVersion===undefined||obj.backupVersion===1),"versione backup");
+ checkSessions(obj.sessions);
+ if(obj.activeProgram!=null)validateProgram(obj.activeProgram,!local);
+ for(const k of ["activeVersion","activeCreatedAt"])requireData(obj[k]==null||typeof obj[k]==="string",k);
+ for(const field of Object.keys(backupMaps))if(own(obj,field))checkMap(obj[field],field);
+ if(own(obj,"programArchive")){
+  requireData(Array.isArray(obj.programArchive),"archivio");
+  for(const a of obj.programArchive){
+   requireData(typeof a?.id==="string" && a.id,"versione archiviata");
+   if(!local)validateProgram(a.program,true);
+  }
+ }
+ if(obj.manualDraft!=null)requireData(Array.isArray(obj.manualDraft.days) &&
+  obj.manualDraft.days.every(d=>Array.isArray(d?.exercises)&&d.exercises.every(isMap)),"bozza");
+ if(obj.profile?.trainingWeekdays!=null)requireData(Array.isArray(obj.profile.trainingWeekdays),"giorni profilo");
+ for(const [k,v] of Object.entries(obj.sessionVersions||{}))
+  requireData(/^\d{4}-\d{2}-\d{2}__.+$/.test(k)&&typeof v==="string","versione seduta");
+ for(const [k,m] of Object.entries(obj.workoutMeta||{})){
+  requireData(/^\d{4}-\d{2}-\d{2}__.+$/.test(k),"chiave cronometro");
+  requireData(isMap(m),"cronometro");
+  for(const f of ["startedAt","finishedAt","pausedAt","pausedMs"])
+   requireData(m[f]==null || (Number.isFinite(Number(m[f])) && Number(m[f])>=0),"tempo");
+ }
+ for(const v of Object.values(obj.historyLinks||{}))
+  requireData(isMap(v) && ["sourceId","sourceVariant","targetVariant"].every(f=>typeof v[f]==="string" && v[f]),"collegamenti");
+ for(const v of Object.values(obj.restOverrides||{}))requireData(Number.isInteger(v)&&v>=15&&v<=600,"recuperi");
+ for(const f of ["sound","vibration","notifications"])if(own(obj.alarmSettings||{},f))
+  requireData(typeof obj.alarmSettings[f]==="boolean","avvisi");
+}
+function equalData(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length && keys.every(k=>own(b,k)&&equalData(a[k],b[k]));
+}
+// Piano puro. Ogni seduta viaggia insieme ai suoi metadati e alla sua versione.
+function planRestore(local,incoming,separate=false,activate=false,missing=new Set()){
+ checkBackup(incoming);
+ const next=JSON.parse(JSON.stringify(local));
+ const summary={added:0,identical:0,conflicts:[],kept:new Set(),differentProgram:false};
+ const fields=["sessions","workoutMeta","sessionVersions"];
+ const keys=new Set(fields.flatMap(f=>Object.keys(incoming[f]||{})));
+ for(const k of keys){
+  const supplied=fields.filter(f=>own(incoming[f]||{},k));
+  let target=k;
+  const clash=supplied.some(f=>own(next[f],k)&&!equalData(next[f][k],incoming[f][k]));
+  if(clash){
+   if(!supplied.includes("sessions")){summary.kept.add("metadati");continue;}
+   let n=1;
+   do{
+    target=k+"_backup"+n++;
+    if(supplied.every(f=>equalData(next[f][target],incoming[f][k])))break;
+   }while(keys.has(target)||fields.some(f=>own(next[f],target)));
+   if(own(next.sessions,target)){summary.identical++;continue;}
+   summary.conflicts.push(k);
+   if(!separate)continue;
+  }
+  if(supplied.includes("sessions")){
+   if(own(next.sessions,target))summary.identical++;else summary.added++;
+  }
+  for(const f of supplied)next[f][target]=incoming[f][k];
+ }
+ const labels={profile:"profilo",alarmSettings:"avvisi",restOverrides:"recuperi",historyLinks:"collegamenti"};
+ for(const [f,label] of Object.entries(labels)){
+  if(!incoming[f])continue;
+  if(missing.has(f)){next[f]=incoming[f];continue;}
+  if(f==="profile"&&Object.keys(next.profile).length){
+   if(!equalData(next.profile,incoming.profile))summary.kept.add(label);
+   continue;
+  }
+  for(const [id,value] of Object.entries(incoming[f])){
+   if(own(next[f],id)){
+    if(!equalData(next[f][id],value))summary.kept.add(label);
+   }else next[f][id]=value;
+  }
+ }
+ if(incoming.manualDraft){
+  if(!next.manualDraft)next.manualDraft=incoming.manualDraft;
+  else if(!equalData(next.manualDraft,incoming.manualDraft))summary.kept.add("bozza");
+ }
+ function archive(record){
+  const existing=next.programArchive.find(a=>a.id===record.id);
+  if(!existing)next.programArchive.push(record);
+  else if(!equalData(existing.program,record.program))throw Error("Stesso ID per schede diverse nell’archivio. Ripristino annullato.");
+ }
+ for(const a of incoming.programArchive||[])archive(a);
+ if(incoming.activeProgram){
+  const different=!!local.activeProgram&&!equalData(local.activeProgram,incoming.activeProgram);
+  summary.differentProgram=different;
+  if(different && incoming.activeVersion && incoming.activeVersion===local.activeVersion)
+   throw Error("Stesso ID per schede attive diverse. Ripristino annullato.");
+  if(different){
+   const other=activate?local:incoming;
+   const id=other.activeVersion||newVersionId();
+   if(other.activeVersion||!next.programArchive.some(a=>equalData(a.program,other.activeProgram)))
+    archive({id,program:other.activeProgram,name:other.activeProgram.program?.name||"Scheda",
+     reason:"Ripristino backup",createdAt:other.activeCreatedAt||null,savedAt:new Date().toISOString()});
+  }
+  if(!local.activeProgram||(different&&activate)){
+   next.activeProgram=incoming.activeProgram;
+   next.activeVersion=incoming.activeVersion||newVersionId();
+   next.activeCreatedAt=incoming.activeCreatedAt||"";
+  }
+ }
+ checkBackup(next,true);
+ return {next,summary};
+}
+function applyRestore(local,plan){
+ const next=plan.next;
+ const diary={...Store.load(),sessions:next.sessions};
+ storage.batch(()=>{
+  writeJSON(KEY,diary);
+  for(const [f,k] of Object.entries(backupMaps))if(!equalData(local[f],next[f]))writeJSON(k,next[f]);
+  if(!equalData(local.programArchive,next.programArchive))writeJSON(ARCHIVE_KEY,next.programArchive);
+  if(!equalData(local.manualDraft,next.manualDraft))writeJSON(MANUAL_DRAFT_KEY,next.manualDraft);
+  if(!equalData(local.activeProgram,next.activeProgram)){
+   writeJSON(PKEY,next.activeProgram);storage.setItem(ACTIVE_VERSION_KEY,next.activeVersion);
+   if(next.activeCreatedAt)storage.setItem(ACTIVE_CREATED_KEY,next.activeCreatedAt);
+   else storage.removeItem(ACTIVE_CREATED_KEY);
+  }
+ });
+ pendingDiary=diary;
+}
+function previewRestore(incoming){
+ const missing=new Set(Object.keys(backupMaps).filter(f=>storage.getItem(backupMaps[f])===null));
+ const local=buildBackup(),{summary:s}=planRestore(local,incoming,false,false,missing);
+ const sample=s.conflicts.slice(0,5).map(k=>safe(k)).join(", ");
+ openSheet(`<h2>Anteprima ripristino</h2>
+ <p>Sedute nuove: ${s.added} · Identiche: ${s.identical} · In conflitto: ${s.conflicts.length}</p>
+ ${s.conflicts.length?`<p style="overflow-wrap:anywhere">Restano le sedute locali. Il file originale conserva le altre copie. ${sample}${s.conflicts.length>5?"…":""}</p>
+ <label><input id="separateRestore" type="checkbox"> Aggiungi anche le copie in conflitto come sedute separate. Potresti contare due volte lo stesso allenamento.</label>`:""}
+ ${s.differentProgram?'<p><label><input id="activateRestore" type="checkbox"> Attiva la scheda del backup</label>. La scheda non attivata sarà archiviata.</p>':""}
+ <p>Le informazioni mancanti saranno integrate. ${s.kept.size?"Mantieni i valori locali in conflitto per "+[...s.kept].join(", ")+".":""}</p>
+ <button class="big-btn" id="saveBeforeRestore">Scarica backup attuale</button>
+ <button class="big-btn primary" id="confirmRestore">Conferma ripristino</button>
+ <button class="big-btn" onclick="closeSheet()">Annulla</button>`);
+ $("saveBeforeRestore").onclick=exportData;
+ $("confirmRestore").onclick=()=>{
+  try{
+   const fresh=buildBackup();fresh.exportedAt=local.exportedAt;
+   if(!equalData(fresh,local))throw Error("Dati modificati. Riapri il backup per aggiornare l’anteprima.");
+   const plan=planRestore(local,incoming,$("separateRestore")?.checked,$("activateRestore")?.checked,missing);
+   applyRestore(local,plan);
+   loadProgram();state.dayId=PROGRAM[0]?.id||null;
+   closeSheet();selectDayForDate();renderWelcome();showToast("Ripristino completato");
+  }catch(e){alert(e.message);}
+ };
 }
 function importData(){
-  const inp = document.createElement("input");
-  inp.type = "file"; inp.accept = "application/json";
-  inp.onchange = () => {
-    const f = inp.files[0]; if(!f) return;
-    const rd = new FileReader();
-    rd.onload = () => {
-      try{
-        const obj = JSON.parse(rd.result);
-        if(!obj.sessions) throw 0;
-        if(obj.activeProgram)validateProgram(obj.activeProgram,true);
-        const cur = Store.load();
-        Store.replace({sessions: Object.assign({}, cur.sessions, obj.sessions)});
-        if(obj.profile && typeof obj.profile==="object") localStorage.setItem(PROFILE_KEY,JSON.stringify(obj.profile));
-        if(obj.restOverrides && typeof obj.restOverrides==="object") localStorage.setItem(REST_OVERRIDES_KEY,JSON.stringify(obj.restOverrides));
-        if(obj.alarmSettings && typeof obj.alarmSettings==="object")localStorage.setItem(ALARM_SETTINGS_KEY,JSON.stringify(obj.alarmSettings));
-        if(Array.isArray(obj.programArchive)){const older=archiveList(), seen=new Set(older.map(x=>x.id));obj.programArchive.forEach(x=>{if(x&&typeof x.id==="string"&&x.program&&!seen.has(x.id)){older.push(x);seen.add(x.id);}});writeJSON(ARCHIVE_KEY,older);}
-        if(obj.workoutMeta && typeof obj.workoutMeta==="object" && !Array.isArray(obj.workoutMeta))writeJSON(WORKOUT_META_KEY,{...workoutMeta(),...obj.workoutMeta});
-        if(obj.sessionVersions && typeof obj.sessionVersions==="object")writeJSON(SESSION_VERSIONS_KEY,{...readJSON(SESSION_VERSIONS_KEY,{}),...obj.sessionVersions});
-        if(obj.historyLinks && typeof obj.historyLinks==="object" && !Array.isArray(obj.historyLinks))writeJSON(HISTORY_LINKS_KEY,{...historyLinks(),...obj.historyLinks});
-        if(obj.activeProgram){snapshotActive("Prima del ripristino backup");validateProgram(obj.activeProgram,true); localStorage.setItem(PKEY,JSON.stringify(obj.activeProgram)); loadProgram();state.dayId=PROGRAM[0].id;localStorage.setItem(ACTIVE_VERSION_KEY,obj.activeVersion||newVersionId());if(obj.activeCreatedAt)localStorage.setItem(ACTIVE_CREATED_KEY,obj.activeCreatedAt);renderDays();}
-        closeSheet(); renderDays();renderList();renderWelcome();
-      }catch(e){ alert("File non valido: serve un backup creato da questa app."); }
-    };
-    rd.readAsText(f);
-  };
-  inp.click();
+ const inp=document.createElement("input");inp.type="file";inp.accept=".json,application/json";
+ inp.onchange=async()=>{
+  if(!inp.files[0])return;
+  try{
+   const obj=JSON.parse((await inp.files[0].text()).replace(/^\uFEFF/,""));
+   if(obj.emergency)throw Error("Copia di emergenza. Conserva il file originale per il recupero assistito.");
+   previewRestore(obj);
+  }catch(e){alert("Backup non importato. "+e.message);}
+ };
+ inp.click();
 }
 function resetDay(){
   if(!confirm("Azzeri i dati di " + dmy(state.date) + "?")) return;
-  const db = Store.load();
-  delete db.sessions[sessionKey()];
-  const meta=workoutMeta();delete meta[sessionKey()];writeJSON(WORKOUT_META_KEY,meta);
-  Store.save(); closeSheet(); renderList();
+  const db=Store.load(),sessions={...db.sessions},k=sessionKey();
+  const meta=workoutMeta(),versions=readJSON(SESSION_VERSIONS_KEY,{});
+  delete sessions[k];delete meta[k];delete versions[k];
+  storage.batch(()=>{
+   writeJSON(KEY,{...db,sessions});writeJSON(WORKOUT_META_KEY,meta);writeJSON(SESSION_VERSIONS_KEY,versions);
+  });
+  db.sessions=sessions;closeSheet();renderList();
 }
 function wipe(){
   if(!confirm("Cancelli tutto lo storico? L'operazione non è reversibile.")) return;
-  Store.replace({sessions:{}});writeJSON(WORKOUT_META_KEY,{});
+  const db=Store.load();
+  storage.batch(()=>{
+   writeJSON(KEY,{...db,sessions:{}});writeJSON(WORKOUT_META_KEY,{});writeJSON(SESSION_VERSIONS_KEY,{});
+  });
+  db.sessions={};
   closeSheet(); renderList();
 }
 
@@ -1862,27 +2161,26 @@ function openProfile(fromGuide=false){
     vals.trainingWeekdays=vals.scheduleMode==="flexible"?[]:Array.from(document.querySelectorAll("[data-training-weekday]:checked")).map(e=>Number(e.dataset.trainingWeekday));
     if(vals.scheduleMode==="fixed" && !vals.trainingWeekdays.length){alert("Seleziona almeno un giorno di allenamento.");return;}
     vals.days=String(vals.scheduleMode==="flexible"?vals.sessionsPerWeek:vals.trainingWeekdays.length);
-    try{localStorage.setItem(PROFILE_KEY,JSON.stringify(vals));showToast("Profilo salvato");closeSheet();renderWelcome();renderList();if(fromGuide===true)openSetupGuide(2);}catch(e){alert("Impossibile salvare il profilo: "+e.message);}
+    try{storage.setItem(PROFILE_KEY,JSON.stringify(vals));showToast("Profilo salvato");closeSheet();renderWelcome();renderList();if(fromGuide===true)openSetupGuide(2);}catch(e){alert("Impossibile salvare il profilo: "+e.message);}
   };
 }
 
 
 /* ---------- v2.4: creazione schede senza AI ---------- */
-const MANUAL_DRAFT_KEY="progym_manual_draft_v24";
 const WEEKDAYS=["","Lunedì","Martedì","Mercoledì","Giovedì","Venerdì","Sabato","Domenica"];
 let manualDraft=null;
 function blankManualDay(weekday=1){return {name:(WEEKDAYS[weekday]||'Giornata')+' · Allenamento',weekday,exercises:[]};}
 function blankManualExercise(){const p=getProfile();return {name:"",sets:3,reps:"8-12",restSeconds:Number(p.defaultRestSeconds)||180,muscle:"Altro",weightUnit:"kg",unilateral:false,notes:""};}
 function openManualBuilder(){
- try{manualDraft=JSON.parse(localStorage.getItem(MANUAL_DRAFT_KEY));}catch(_){manualDraft=null;}
+ manualDraft=readJSON(MANUAL_DRAFT_KEY,null);
  if(!manualDraft){
   if(PROGRAM.length){
-   manualDraft={name:programName(),days:PROGRAM.map(d=>({id:d.id,name:d.title,weekday:d.weekday,exercises:d.ex.map(e=>({id:e.id,name:e.name,sets:e.sets,reps:e.reps,restSeconds:e.rest,muscle:e.muscle,weightUnit:weightUnit(e),unilateral:e.unilateral===true,notes:e.tip||""}))}))};
+   manualDraft={name:programName(),days:PROGRAM.map(d=>({id:d.id,name:d.title,tab:d.tab,tabSub:d.tabSub,note:d.note,sub:d.sub,weekday:d.weekday,exercises:d.ex.map(e=>({id:e.id,bw:e.bw,load:e.load,rir:e.rir,variants:e.variants,name:e.name,sets:e.sets,reps:e.reps,restSeconds:e.rest,muscle:e.muscle,weightUnit:weightUnit(e),unilateral:e.unilateral===true,notes:e.tip||""}))}))};
   }else{const p=getProfile();const wd=p.scheduleMode==="flexible"?null:(p.trainingWeekdays?.[0]||1);manualDraft={name:"La mia scheda",days:[blankManualDay(wd)]};}
  }
  renderManualBuilder();
 }
-function persistManual(){try{localStorage.setItem(MANUAL_DRAFT_KEY,JSON.stringify(manualDraft));}catch(_){}}
+function persistManual(){writeJSON(MANUAL_DRAFT_KEY,manualDraft);}
 function captureManual(){
  if(!manualDraft)return;
  const title=document.getElementById('mbName');if(!title)return;
@@ -1913,8 +2211,8 @@ function renderManualBuilder(){
  ${d.exercises.map((e,j)=>`<div data-mb-ex="${j}" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>Esercizio ${j+1}</strong><div class="builder-controls"><button type="button" title="Sposta esercizio su" aria-label="Sposta esercizio ${j+1} su" data-mb-move-ex="${i}:${j}:-1" ${j===0?'disabled':''}>↑</button><button type="button" title="Sposta esercizio giù" aria-label="Sposta esercizio ${j+1} giù" data-mb-move-ex="${i}:${j}:1" ${j===d.exercises.length-1?'disabled':''}>↓</button><button type="button" data-mb-remove-ex="${i}:${j}" aria-label="Elimina esercizio ${j+1}">Elimina</button></div></div>
  <label class="profile-field">Nome esercizio<input data-mb-exname value="${safeAttr(e.name)}" placeholder="Es. Lat machine presa neutra"></label>
- <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Serie<input type="number" min="1" max="10" data-mb-sets value="${e.sets}"></label><label class="profile-field">Ripetizioni<input data-mb-reps value="${safeAttr(e.reps)}" placeholder="8-12"></label></div>
- <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Recupero (sec)<input type="number" min="15" max="600" step="15" data-mb-rest value="${e.restSeconds}"></label><label class="profile-field">Gruppo muscolare<select data-mb-muscle>${MUSCLE_OPTIONS.map(m=>`<option ${m===e.muscle?'selected':''}>${m}</option>`).join('')}</select></label></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Serie<input type="number" min="1" max="10" data-mb-sets value="${safeAttr(e.sets)}"></label><label class="profile-field">Ripetizioni<input data-mb-reps value="${safeAttr(e.reps)}" placeholder="8-12"></label></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="profile-field">Recupero (sec)<input type="number" min="15" max="600" step="15" data-mb-rest value="${safeAttr(e.restSeconds)}"></label><label class="profile-field">Gruppo muscolare<select data-mb-muscle>${MUSCLE_OPTIONS.map(m=>`<option ${m===e.muscle?'selected':''}>${m}</option>`).join('')}</select></label></div>
  <label class="profile-field">Unità del carico<select data-mb-unit><option value="kg" ${e.weightUnit!=="lb"?'selected':''}>Chilogrammi (kg)</option><option value="lb" ${e.weightUnit==="lb"?'selected':''}>Libbre (lb)</option></select></label>
  <label class="profile-field" style="display:flex;align-items:center;gap:10px;line-height:1.4"><input type="checkbox" data-mb-unilateral style="width:22px;height:22px;flex-shrink:0" ${e.unilateral===true?"checked":""}>Unilaterale: registra le ripetizioni del lato con meno ripetizioni (per serie)</label>
  <label class="profile-field">Indicazioni (facoltative)<input data-mb-notes value="${safeAttr(e.notes||'')}" placeholder="Es. movimento controllato"></label>
@@ -1948,7 +2246,7 @@ function renderManualBuilder(){
  document.querySelectorAll('[data-mb-remove-day]').forEach(b=>b.onclick=()=>{captureManual();if(manualDraft.days.length===1){alert('Serve almeno una giornata.');return;}manualDraft.days.splice(Number(b.dataset.mbRemoveDay),1);persistManual();renderManualBuilder();});
  $('mbAddDay').onclick=()=>{captureManual();if(manualDraft.days.length>=7){alert('Massimo 7 giornate.');return;}const used=new Set(manualDraft.days.map(d=>d.weekday));const next=[1,2,3,4,5,6,7].find(x=>!used.has(x));manualDraft.days.push(blankManualDay(isFlexibleSchedule()?null:(next||1)));persistManual();renderManualBuilder();};
  $('mbClose').onclick=()=>{captureManual();closeSheet();showToast('Bozza salvata');};
- $('mbReview').onclick=()=>{captureManual();try{const obj={schemaVersion:'1.0',program:{name:manualDraft.name||'La mia scheda',manualEdit:true,days:manualDraft.days.map(d=>({id:d.id,name:d.name,weekday:d.weekday,exercises:d.exercises}))}};validateProgram(obj,true);importProgramText(JSON.stringify(obj),()=>localStorage.removeItem(MANUAL_DRAFT_KEY));}catch(err){alert('Controlla la scheda: '+err.message);}};
+ $('mbReview').onclick=()=>{captureManual();try{const obj={schemaVersion:'1.0',program:{name:manualDraft.name||'La mia scheda',manualEdit:true,days:manualDraft.days.map(d=>({...d}))}};validateProgram(obj,true);importProgramText(JSON.stringify(obj),()=>storage.removeItem(MANUAL_DRAFT_KEY));}catch(err){alert('Controlla la scheda: '+err.message);}};
 }
 /* proGYM 3.3.4: importatore universale di schede testuali.
    Conserva le informazioni originali, segnala i campi mancanti e non inventa target. */
@@ -2212,7 +2510,7 @@ async function readWorkoutDocument(file,onProgress){
   pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const documentPdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
   if(documentPdf.numPages>15)throw Error('PDF con più di 15 pagine: seleziona un documento più corto.');
-  let text='',scanned=[];
+  const pages=[],scanned=[];
   for(let n=1;n<=documentPdf.numPages;n++){
    onProgress('Lettura PDF: pagina '+n+' di '+documentPdf.numPages);
    const page=await documentPdf.getPage(n);const content=await page.getTextContent();
@@ -2222,23 +2520,23 @@ async function readWorkoutDocument(file,onProgress){
     else if(str&&!str.endsWith(' '))str+=' ';
     str+=item.str;lastY=y;
    }
-   if(str.replace(/\s/g,'').length<35)scanned.push(page);
-   else text+='\n'+str+'\n';
+   if(str.replace(/\s/g,'').length<35)scanned.push({page,n});
+   else pages[n]=str;
   }
   if(scanned.length){
    onProgress('PDF scannerizzato: riconoscimento del testo sulle pagine senza testo...');
    const tesseract=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
    const worker=await tesseract.createWorker('ita+eng',1,{logger:m=>{if(m.status)onProgress('OCR: '+m.status);}});
    try{
-    for(const page of scanned){
+    for(const {page,n} of scanned){
      const view=page.getViewport({scale:2});const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
      await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;
      const prepped=preprocessCanvasForOCR(canvas);
-     const r=await worker.recognize(prepped);text+='\n'+r.data.text+'\n';
+    const r=await worker.recognize(prepped);pages[n]=r.data.text;
     }
    }finally{await worker.terminate();}
   }
-  return cleanupOCRText(text.trim());
+  return cleanupOCRText(pages.join('\n').trim());
  }
  if(!file.type.startsWith('image/')&&!/\.(png|jpe?g|webp)$/i.test(file.name))throw Error('Formato non supportato: scegli immagine o PDF.');
  const tess=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
@@ -2336,7 +2634,7 @@ function planAudit(){
  return {good,suggestions,weekly,profile:p};
 }
 function exportCurrentProgramForAI(){
- return {schemaVersion:'1.0',program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir,restSeconds:e.rest,weightUnit:weightUnit(e),muscle:e.muscle,notes:e.tip,variants:e.variants||[],unilateral:e.unilateral===true}))}))}};
+ return {schemaVersion:'1.0',program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tabSub:d.tabSub,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,bw:e.bw,load:e.load,sets:e.sets,reps:e.reps,rir:e.rir,restSeconds:e.rest,weightUnit:weightUnit(e),muscle:e.muscle,notes:e.tip,variants:e.variants||[],unilateral:e.unilateral===true}))}))}};
 }
 function openAIProgramReview(){
  if(!PROGRAM.length)return;
@@ -2391,7 +2689,7 @@ function openProgramManager(){
   $("exportProgram").onclick=()=>{if(!PROGRAM.length){alert("Prima crea o importa una scheda.");return;}downloadJson({schemaVersion:"1.0",program:{name:programName(),days:PROGRAM.map(d=>({name:d.title,tab:d.tab,weekday:d.weekday,sub:d.sub,note:d.note,exercises:d.ex.map(e=>({name:e.name,sets:e.sets,reps:e.reps,rir:e.rir??2,restSeconds:e.rest,muscle:e.muscle,notes:e.tip,weightUnit:weightUnit(e),variants:e.variants||[],bw:!!e.bw,unilateral:e.unilateral===true}))}))}},"scheda-personale.json");};
   $("copyPrompt").onclick=()=>copyProfilePrompt('json');
   $("copyPromptText").onclick=()=>copyProfilePrompt('text');
-  $("resetProgram").onclick=()=>{if(!confirm("Rimuovere la scheda attiva? Lo storico degli allenamenti non verrà cancellato."))return;snapshotActive("Scheda rimossa");localStorage.removeItem(ACTIVE_VERSION_KEY);PROGRAM=[];window.ACTIVE_PROGRAM_NAME="";localStorage.removeItem(PKEY);rebuildMuscles();state.dayId=null;closeSheet();renderDays();renderList();renderWelcome();};
+  $("resetProgram").onclick=()=>{if(!confirm("Rimuovere la scheda attiva? Lo storico degli allenamenti non verrà cancellato."))return;storage.batch(()=>{snapshotActive("Scheda rimossa");storage.removeItem(ACTIVE_VERSION_KEY);storage.removeItem(ACTIVE_CREATED_KEY);storage.removeItem(PKEY);});PROGRAM=[];window.ACTIVE_PROGRAM_NAME="";rebuildMuscles();state.dayId=null;closeSheet();renderDays();renderList();renderWelcome();};
 }
 // v3.0.2 — Correzione mirata dei caratteri di escape aggiunti copiando testo AI.
 // Non altera mai il contenuto delle stringhe JSON (nomi, note, varianti).
@@ -2522,15 +2820,29 @@ $("dateInput").value = state.date;
 selectDayForDate();
 renderWelcome();
 
-const APP_VERSION="3.4.1";
 let updateRegistration=null, remoteVersion=null, updateAccepted=false;
 function updateBanner(){
  const n=$("updateNotice");if(n||!remoteVersion)return;
  const el=document.createElement("div");el.id="updateNotice";el.className="note-day";el.style.cssText="margin:10px;padding:12px;";
  el.innerHTML=`<b>Nuovo aggiornamento · ${safe(remoteVersion)}</b><p>Esporta un backup completo prima di aggiornare.</p><button class="big-btn" id="updateBackup">Scarica backup JSON</button><button class="big-btn primary" id="updateApply" disabled>Ho salvato il backup · Aggiorna</button>`;
  $("welcomeBox").before(el);
- $("updateBackup").onclick=()=>{exportData();$("updateApply").disabled=false;};
- $("updateApply").onclick=async()=>{if(!confirm("Hai verificato che il backup sia stato scaricato?"))return;updateAccepted=true;try{await updateRegistration?.update();}catch(_){}if(updateRegistration?.waiting){updateRegistration.waiting.postMessage({type:"SKIP_WAITING"});}else{location.reload();}};
+ $("updateBackup").onclick=()=>{if(exportData())$("updateApply").disabled=false;};
+ $("updateApply").onclick=async()=>{
+  if(blocked||!confirm("Hai verificato che il backup sia stato scaricato?"))return;
+  try{
+   const reg=updateRegistration||await navigator.serviceWorker.getRegistration();
+   if(!reg)throw Error();
+   if(!reg.waiting)await reg.update();
+   const worker=reg.waiting||reg.installing;
+   if(!worker)throw Error();
+   const activate=()=>{
+    if(worker.state==="installed"&&!blocked){
+     updateAccepted=true;worker.postMessage({type:"SKIP_WAITING"});
+    }else if(worker.state==="redundant")alert("Aggiornamento interrotto. Riprova.");
+   };
+   worker.addEventListener("statechange",activate);activate();
+  }catch(_){alert("Aggiornamento non pronto. Controlla la connessione e riprova.");}
+ };
 }
 async function checkRelease(){try{const r=await fetch("version.json",{cache:"no-store"});if(!r.ok)return;const v=await r.json();if(typeof v.version!=="string"||!/^\d+\.\d+\.\d+$/.test(v.version))return;const a=v.version.split(".").map(Number),b=APP_VERSION.split(".").map(Number);const i=a.findIndex((x,j)=>x!==b[j]);if(i>=0&&a[i]>b[i]){remoteVersion=v.version;updateBanner();}}catch(_){}}
 if("serviceWorker" in navigator){
