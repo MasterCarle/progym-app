@@ -945,7 +945,7 @@ function validateProgram(obj, rejectEmpty){
   }
   return result;
 }
-const APP_VERSION="3.5.0";
+const APP_VERSION="3.5.1";
 try{
  checkBackup(buildBackup(),true);
  const timer=readJSON(TKEY,null);
@@ -2662,6 +2662,10 @@ function inferExerciseMuscle(name){
 }
 function extractRestSeconds(text){
  const t=String(text||'');
+ const clock=t.match(/(?:recupero|riposo|rest)\s*:?\s*(\d{1,2}):([0-5]\d)\b/i);
+ if(clock)return Number(clock[1])*60+Number(clock[2]);
+ const plain=t.match(/(?:recupero|riposo|rest)\s*:?\s*(\d{2,3})(?=\s*(?:$|\||rir\b))/i);
+ if(plain)return Number(plain[1]);
  let m=t.match(/recupero\s*(\d{1,2})\s*min(?:\s*(\d{1,2})\s*sec)?/i);
  if(m)return Number(m[1])*60+(m[2]?Number(m[2]):0);
  m=t.match(/(\d{1,2})\s*min(?:\s*(\d{1,2})\s*sec)?/i);
@@ -2722,18 +2726,18 @@ function parseExerciseLine(original){
  }
  name=name.replace(/\s+/g,' ').trim();
  if(!name)return null;
- const whole=[prescription].concat(extras).join(' ');
+ const [whole,tableNote]=[prescription].concat(extras).join(' ').split(/\s*;\s*Nota:\s*/i);
  let setMatch=whole.match(/(\d{1,2})\s*(?:x|serie\b)/i);
  if(!setMatch)return null;
  const sets=Number(setMatch[1]);
  if(!Number.isFinite(sets)||sets<1||sets>10)return null;
  const after=whole.slice(setMatch.index+setMatch[0].length).replace(/^\s*(?:da|di|a)?\s*/i,'').trim();
- const rirMatch=whole.match(/(\d)\s*RIR/i);
- const rest=extractRestSeconds(line+' '+whole);
- const cleanedAfter=after.replace(/recupero.*$/i,'').trim();
+ const rirMatch=whole.match(/\bRIR\s*[:=]?\s*([0-6])\b/i)||whole.match(/\b([0-6])\s*RIR\b/i);
+ const rest=extractRestSeconds(whole)??extractRestSeconds(line);
+ const cleanedAfter=after.replace(/\b(?:recupero|riposo|rest)\b.*$/i,'').replace(/\bRIR\s*[:=]?\s*\d\b/ig,'').trim();
  const numericTokens=(cleanedAfter.match(/\d{1,3}/g)||[]).length;
  const repInfo=/RIR/i.test(cleanedAfter) && numericTokens<=1 ? {reps:null,note:'Serie indicate a RIR; definisci un range di ripetizioni prima di importare.',needsReview:true} : parseRepPrescription(cleanedAfter);
- const noteParts=[];
+ const noteParts=tableNote?[tableNote]:[];
  if(repInfo.note)noteParts.push(repInfo.note);
  if(/\b(?:tri ?set|triset|superset|super set|drop ?set)\b/i.test(name+' '+line))noteParts.push('Formato combinato rilevato dal testo importato: verifica l’organizzazione delle serie.');
  return {name,sets,reps:repInfo.reps,restSeconds:rest,rir:rirMatch?Number(rirMatch[1]):2,notes:noteParts.join(' '),needsRepReview:repInfo.needsReview};
@@ -2745,7 +2749,7 @@ function parseFlexibleWorkoutText(raw){
  const baseRest=Number(getProfile().defaultRestSeconds)||180;
  const p=getProfile();
  const norm=t=>String(t||'').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const dayRx=/^(?:giorno\s+[a-g0-9]+|(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b|settimana\s*\d+\b|\d+\s*(?:a|o)?\s*settimana\b)/i;
+ const dayRx=/^(?:(?:giorno|giornata|scheda|seduta|workout|allenamento)\s+[a-g0-9]+\b|(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b|settimana\s*\d+\b|\d+\s*(?:a|o)?\s*settimana\b)/i;
  const sectionRx=/^(intensita|progressione|recuperi|note generali|indicazioni generali|riscaldamento)\s*:?$/i;
  const dayHeading=(rawLine)=>{
   let t=rawLine.replace(/^#{1,6}\s*/,'').replace(/^\*\*(.*?)\*\*\s*$/,'$1').replace(/^\d+\s*[.)]\s*/,'').trim();
@@ -2814,7 +2818,7 @@ function parseFlexibleWorkoutText(raw){
  for(const d of validDays){if(contextText)d.note=(d.note+' Indicazioni generali: '+contextText).slice(0,600);}
  const nameLine=lines.find(x=>/scheda|programma|allenamento/i.test(x)&&!lineHasExercisePattern(x));
  const parsed={schemaVersion:'1.0',program:{name:(nameLine||'Scheda importata da testo').replace(/[#*]/g,'').slice(0,80),days:validDays}};
- parsed.__textImportIssues=issues.filter(x=>validDays[x.day]&&validDays[x.day].exercises[x.exercise]);
+ parsed.__textImportIssues=issues.map(x=>({...x,day:validDays.indexOf(days[x.day])})).filter(x=>x.day>=0);
  parsed.__textImport=true;
  return parsed;
 }
@@ -2861,26 +2865,117 @@ function cleanupOCRText(text){
   .replace(/\b([1-9])x\s+(?=\d)/g,'$1x')
   .replace(/\bi(?=\d+x)/ig,'');
 }
-async function readWorkoutDocument(file,onProgress){
+// Ordina i frammenti nel sistema di coordinate visivo, anche per pagine ruotate.
+function workoutPdfLines(items,view){
+ const words=items.filter(i=>i.str?.trim()).map(i=>{
+  const [x,y]=view?.convertToViewportPoint?.(i.transform[4],i.transform[5])||[i.transform[4],-i.transform[5]];
+  return {x,y,text:i.str.trim(),w:i.width||0,h:i.height||10};
+ }).sort((a,b)=>a.y-b.y||a.x-b.x);
+ const rows=[];
+ for(const word of words){
+  let row=rows.at(-1);
+  if(!row||word.y-row.y>Math.max(2,Math.min(5,word.h*.35))){
+   row={y:word.y,parts:[]};rows.push(row);
+  }
+  row.parts.push(word);
+ }
+ const lines=rows.map(({parts})=>{
+  const cells=[];
+  for(const part of parts.sort((a,b)=>a.x-b.x)){
+   const prev=cells.at(-1);
+   if(prev&&part.x-prev.end<Math.max(5,part.h*.68)){
+    prev.text+=(part.x-prev.end>1?" ":"")+part.text;
+    prev.end=part.x+part.w;
+   }else cells.push({...part,end:part.x+part.w});
+  }
+  return cells;
+ });
+ const day=/^(?:(?:giorno|giornata|scheda|seduta|workout|allenamento)\s+[a-g0-9]+\b|(?:lune|marte|mercole|giove|vener)d[iì]|sabato|domenica)/i;
+ const pair=lines.find(row=>row.filter(c=>day.test(c.text)).length===2);
+ if(pair){
+  const [,right]=pair.filter(c=>day.test(c.text));
+  const split=right.x-8;
+  return [lines.map(row=>row.filter(c=>c.x<split)),lines.map(row=>row.filter(c=>c.x>=split))]
+   .map(group=>workoutPdfTable(group.filter(row=>row.length),day)).join("\n");
+ }
+ return workoutPdfTable(lines,day);
+}
+function workoutPdfTable(rows,day){
+ let columns=null;
+ const output=[];
+ for(const row of rows){
+  const text=row.map(c=>c.text).join(" ");
+  if(day.test(text)){columns=null;output.push(text);continue;}
+  const labels=row.map(c=>{
+   const t=c.text.toLowerCase().replace(/[.:]/g,"").trim();
+   const type=/^(esercizi[oi]|exercise|movimento|nome esercizio)$/.test(t)?"name":
+    /^(serie|sets?)\s*[x×/]\s*(rip|rep)/.test(t)?"combined":
+    /^(serie|sets?)$/.test(t)?"sets":/^(rip|rep|reps|ripetizioni)$/.test(t)?"reps":
+    /^(rec|recupero|pausa|riposo|rest)\b/.test(t)?"rest":t==="rir"?"rir":"other";
+   return {type,x:c.x};
+  });
+  const has=t=>labels.some(c=>c.type===t);
+  if(has("name")&&(has("combined")||has("sets")&&has("reps"))){
+   columns=labels;continue;
+  }
+  if(!columns||row.length===1){
+   output.push(columns&&!lineHasExercisePattern(text)&&!/^(\d+|pag(?:ina)?\.?\s*\d+.*|note?:.*)$/i.test(text)?"[Verifica] "+text:text);
+   continue;
+  }
+  const values={};
+  for(const cell of row){
+   const {type}=columns.reduce((best,c)=>Math.abs(cell.x-c.x)<Math.abs(cell.x-best.x)?c:best);
+   values[type]=[values[type],cell.text].filter(Boolean).join(" ");
+  }
+  const {name,sets,reps,combined,rest,rir,other}=values;
+  const prescription=(combined||((sets&&reps)?sets+"x"+reps:"")).replace(/\s/g,"").replace(/[×X]/g,"x");
+  if(!name||!/^\d{1,2}x\d{1,3}(?:[-–—/]\d{1,3})?$/.test(prescription)||
+     (rir&&!/^[0-6]$/.test(rir))|| (rest&&extractRestSeconds(cleanOCRLine("recupero "+rest))==null)){
+   output.push("[Verifica] "+text);continue;
+  }
+  output.push(name+" "+prescription+(rest?" recupero "+rest:"")+(rir?" RIR "+rir:"")+(other?" ; Nota: "+other:""));
+ }
+ return output.join("\n");
+}
+// OCR e tabelle appiattite: separa i numeri solo con intestazione esplicita.
+function reviewDocumentLines(text){
+ let table=null;
+ return normalizeWorkoutLines(text).filter(Boolean).map(line=>{
+  if(/^\[Verifica\]/i.test(line))return line;
+  const header=line.match(/^(?:esercizi[oi]|exercise)\s+(?:serie|sets?)\s+(?:rip\.?|reps?|ripetizioni)(?:\s+(recupero|rest|riposo|pausa))?(?:\s+(RIR))?$/i);
+  if(header){table=header;return line;}
+  if(/^(?:giorno|giornata|scheda|seduta|workout|allenamento)\s+[a-g0-9]+\b/i.test(line))table=null;
+  const patterns=line.match(/\b\d{1,2}\s*x\s*\d+/ig)||[];
+  if(patterns.length>1)return "[Verifica] "+line;
+  if(lineHasExercisePattern(line))return line;
+  if(table){
+   const parts=line.split(/\s+/);
+   const rir=table[2]?parts.pop():null,rest=table[1]?parts.pop():null;
+   const reps=parts.pop(),sets=parts.pop();
+   if(parts.length&&/^(?:[1-9]|10)$/.test(sets)&&/^\d{1,3}(?:-\d{1,3})?$/.test(reps)&&
+      (!table[1]||/^(?:\d{2,3}|\d{1,2}:[0-5]\d)$/.test(rest))&&(!table[2]||/^[0-6]$/.test(rir)))
+    return parts.join(" ")+" "+sets+"x"+reps+(rest?" recupero "+rest:"")+(rir?" RIR "+rir:"");
+  }
+  if(/\S+\s+\d{1,2}\s+\d{1,3}(?:-\d{1,3})?(?:\s|$)/.test(line))return "[Verifica] "+line;
+  return line;
+ }).join("\n");
+}
+async function readWorkoutDocument(file,onProgress=()=>{}){
  if(!file)throw Error('Seleziona un file.');
  if(file.size>15*1024*1024)throw Error('Documento troppo grande (massimo 15 MB).');
  const isPdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name);
  if(isPdf){
   const pdfjs=await loadOptionalImportLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','pdfjsLib');
   pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const documentPdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+  const documentPdf=await pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+  try{
   if(documentPdf.numPages>15)throw Error('PDF con più di 15 pagine: seleziona un documento più corto.');
   const pages=[],scanned=[];
   for(let n=1;n<=documentPdf.numPages;n++){
    onProgress('Lettura PDF: pagina '+n+' di '+documentPdf.numPages);
    const page=await documentPdf.getPage(n);const content=await page.getTextContent();
-   let str='';let lastY=null;
-   for(const item of content.items){if(!item.str)continue;const y=item.transform?.[5];
-    if(lastY!==null && typeof y==='number' && Math.abs(y-lastY)>3)str+='\n';
-    else if(str&&!str.endsWith(' '))str+=' ';
-    str+=item.str;lastY=y;
-   }
-   if(str.replace(/\s/g,'').length<35)scanned.push({page,n});
+   const str=workoutPdfLines(content.items,page.getViewport({scale:1}));
+   if(str.replace(/\s/g,'').length<35&&!lineHasExercisePattern(str))scanned.push({page,n,str});
    else pages[n]=str;
   }
   if(scanned.length){
@@ -2888,15 +2983,19 @@ async function readWorkoutDocument(file,onProgress){
    const tesseract=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
    const worker=await tesseract.createWorker('ita+eng',1,{logger:m=>{if(m.status)onProgress('OCR: '+m.status);}});
    try{
-    for(const {page,n} of scanned){
-     const view=page.getViewport({scale:2});const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
+    for(const {page,n,str} of scanned){
+     onProgress('OCR pagina '+n+' di '+documentPdf.numPages);
+     const base=page.getViewport({scale:1});
+     const view=page.getViewport({scale:Math.min(2,2400/Math.max(base.width,base.height))});const canvas=document.createElement('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
      await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;
      const prepped=preprocessCanvasForOCR(canvas);
-    const r=await worker.recognize(prepped);pages[n]=r.data.text;
+     const r=await worker.recognize(prepped);pages[n]=r.data.text.trim()||str||'[Verifica] Pagina '+n+' illeggibile';
+     canvas.width=prepped.width=0;
     }
    }finally{await worker.terminate();}
   }
-  return cleanupOCRText(pages.join('\n').trim());
+  return pages.map(page=>reviewDocumentLines(cleanupOCRText(page))).join('\n').trim();
+  }finally{await documentPdf.destroy?.();}
  }
  if(!file.type.startsWith('image/')&&!/\.(png|jpe?g|webp)$/i.test(file.name))throw Error('Formato non supportato: scegli immagine o PDF.');
  const tess=await loadOptionalImportLibrary('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract');
@@ -2904,7 +3003,7 @@ async function readWorkoutDocument(file,onProgress){
  try{
   const canvas=preprocessCanvasForOCR(await imageFileToCanvas(file));
   const r=await worker.recognize(canvas);
-  return cleanupOCRText(r.data.text.trim());
+  return reviewDocumentLines(cleanupOCRText(r.data.text.trim()));
  }finally{await worker.terminate();}
 }
 function openImportHub(){
@@ -2925,20 +3024,48 @@ function openImportHub(){
 }
 function openDocumentReference(){
  openSheet(`<h2>Importa da foto o PDF</h2><div class="sub">Seleziona una foto della scheda, uno screenshot o un PDF. proGYM estrae il testo <b>sul dispositivo</b>, lo pulisce e poi ti mostra un’anteprima modificabile. Il riconoscimento può sbagliare: controlla sempre gli esercizi prima di confermare.</div>
- <label class="profile-field">Foto o PDF<input id="sourceWorkoutFile" type="file" accept="image/*,.pdf,application/pdf" capture="environment"></label>
- <div id="sourceWorkoutPreview" class="preview-day">Consiglio: se fotografi una scheda cartacea, cerca luce uniforme, immagine frontale e testo ben nitido.</div>
- <button class="big-btn primary" id="sourceReadDoc">Estrai il testo dal documento</button>
+ <button class="big-btn primary" id="choosePdf">Scegli PDF dal dispositivo</button>
+ <input hidden id="sourceWorkoutFile" type="file" accept="application/pdf,.pdf">
+ <button class="big-btn" id="choosePhoto">Scegli immagine dalla galleria</button>
+ <input hidden id="sourcePhoto" type="file" accept="image/*">
+ <button class="big-btn" id="takePhoto">Scatta una foto</button>
+ <input hidden id="sourceCamera" type="file" accept="image/*" capture="environment">
+ <div id="sourceWorkoutPreview" class="preview-day" role="status" style="overflow-wrap:anywhere">Per un PDF apri File o Download. Massimo 15 MB e 15 pagine. La prima lettura richiede internet per caricare le librerie.</div>
+ <button class="big-btn primary" id="sourceReadDoc" disabled>Estrai il testo dal documento</button>
  <button class="big-btn" id="sourceToManual">Inserisci manualmente</button>
  <button class="big-btn" id="sourceToText">Incolla testo</button><button class="big-btn" onclick="openImportHub()">Indietro</button>`);
- $('sourceReadDoc').onclick=async()=>{
-  const file=$('sourceWorkoutFile').files?.[0];if(!file){alert('Seleziona una foto o un PDF.');return;}
-  const b=$('sourceReadDoc');b.disabled=true;
+ const b=$('sourceReadDoc'),status=$('sourceWorkoutPreview');
+ let file=null;
+ const pickers=[['choosePdf','sourceWorkoutFile'],['choosePhoto','sourcePhoto'],['takePhoto','sourceCamera']];
+ const buttons=pickers.map(([id,field])=>{
+  const button=$(id),input=$(field);
+  button.onclick=()=>{input.value='';input.click();};
+  input.onchange=()=>{
+   const selected=input.files?.[0];if(!selected)return;
+   file=selected;
+   b.disabled=file.size>15*1024*1024||!file.size;
+   status.textContent=b.disabled?'File vuoto o superiore a 15 MB. Seleziona un altro file.':'Selezionato: '+file.name;
+  };
+  return button;
+ });
+ b.onclick=async()=>{
+  if(!file||b.disabled)return;
+  b.disabled=true;buttons.forEach(x=>x.disabled=true);
   try{
-   const value=await readWorkoutDocument(file,s=>{$('sourceWorkoutPreview').textContent=s;});
+   const value=await readWorkoutDocument(file,s=>{status.textContent=s;});
+   if(!b.isConnected||!$('sheet').classList.contains('on'))return;
    if(!value)throw Error('Non è stato riconosciuto testo leggibile.');
-   openTextProgram();$('rawWorkoutText').value=value;showToast('Testo estratto: correggilo e verifica l’anteprima prima di importare');
-  }catch(e){$('sourceWorkoutPreview').textContent='Lettura non riuscita: '+e.message+' Puoi trascrivere manualmente o incollare il testo.';}
-  finally{b.disabled=false;}
+   openTextProgram();$('rawWorkoutText').value=value;
+   const notice=document.createElement('p');notice.className='warn';
+   notice.textContent='Verifica tutte le righe con il documento originale. Correggi quelle indicate con [Verifica] prima di procedere. Formato di esempio: Chest press 3x10 recupero 90 sec RIR 2.';
+   $('rawWorkoutText').before(notice);
+   $('parseWorkoutText').onclick=()=>{
+    const raw=$('rawWorkoutText').value;
+    if(/\[Verifica\]/i.test(raw))return alert('Correggi o rimuovi le righe con [Verifica].');
+    importProgramText(raw);
+   };
+  }catch(e){status.textContent='Lettura non riuscita: '+(e.name==='PasswordException'?'Il PDF è protetto. Seleziona una copia senza password.':e.message)+' Puoi trascrivere manualmente o incollare il testo.';}
+  finally{b.disabled=false;buttons.forEach(x=>x.disabled=false);}
  };
  $('sourceToManual').onclick=openManualBuilder;$('sourceToText').onclick=openTextProgram;
 }
